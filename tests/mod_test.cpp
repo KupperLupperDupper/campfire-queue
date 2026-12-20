@@ -12,6 +12,7 @@ static FakeResult Run(const char* name, const FakeScenario& s, int made, const c
     GetFullPathNameA("CampfireQueue.ini", MAX_PATH, ini, nullptr);
     WritePrivateProfileStringA("General", "check_version", version ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "text_style", s.textStyle, ini);
+    WritePrivateProfileStringA("General", "pad_buttons", s.playStation ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "fast_craft", s.fast ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "key_fallback", "0", ini);   // the test must never send real keys
     char asi[MAX_PATH];
@@ -34,7 +35,9 @@ int main() {
     if (r.firstStow > slow - 5000) { printf("FAIL not faster: %d, was %d\n", r.firstStow, slow); ++failures; }
     s = {}; s.fast = true; s.more = 0; Run("craft faster, one item", s, 1, "");
     s = {}; s.pad = true; r = Run("the lines on a controller", s, 5, "Done");
-    if (!r.padKeys) { printf("FAIL no controller buttons\n"); ++failures; }
+    if (!r.padKeys || r.rings) { printf("FAIL controller buttons\n"); ++failures; }
+    s.playStation = true; r = Run("the lines on PlayStation", s, 5, "Done");
+    if (!r.padKeys || !r.rings) { printf("FAIL PlayStation buttons\n"); ++failures; }
     s = {}; s.more = 9; Run("food, 10", s, 10, "Done");
     s = {}; s.materials = 3; Run("food, only 3 materials", s, 3, "Stopped: no materials or satchel full");
     s = {}; s.recipe = FakeBait; Run("recipe without stow", s, 5, "Done");

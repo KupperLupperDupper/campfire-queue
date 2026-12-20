@@ -44,7 +44,7 @@ struct Config {
     float keyDrop = 1, textDrop = 2;         // moves the letters down
     char keyFont[32] = "gamername";
     int keyStow = 'R', keyAgain = VK_RETURN;
-    bool fastCraft = true;
+    bool fastCraft = true, playStation = false;      // which controller buttons the lines show
 } g_cfg;
 cq::Screen g_screen;
 
@@ -80,6 +80,7 @@ void LoadLooks() {
     g_cfg.messageSize = std::clamp(Int("message_size", 29), 8, 60);
     g_cfg.messageY = static_cast<float>(Int("message_y", 1010));
     g_cfg.fastCraft = Int("fast_craft", 1) != 0;
+    g_cfg.playStation = Int("pad_buttons", 0) == 1;
     g_screen.edges = Int("hints_at_edge", 1) != 0;
     g_cfg.stopDelay = Int("stop_delay", 2000);
     g_cfg.lineRight = static_cast<float>(Int("line_right", 1863));
@@ -358,19 +359,30 @@ void Label(const char* styled, float x, float centerY, int size, int shade) {
                  (g_screen.Y(centerY) - g_screen.Px(static_cast<float>(size) * 0.73f)) / g_screen.height);
 }
 
-void Box(float x, float y, float width, float height) {
+void Box(float x, float y, float width, float height, int shade = 255) {
     Invoke<void>(0x405224591DF02025, g_screen.X(x) / g_screen.width, g_screen.Y(y) / g_screen.height,           // DRAW_RECT
-                 g_screen.Px(width) / g_screen.width, g_screen.Px(height) / g_screen.height, 255, 255, 255, 255, 0, 0);
+                 g_screen.Px(width) / g_screen.width, g_screen.Px(height) / g_screen.height, shade, shade, shade, 255, 0, 0);
+}
+
+void Rounded(float x, float y, float size, float radius, int shade) {
+    if (size > 2 * radius) Box(x, y, size, size - 2 * radius, shade);
+    for (float row = 0.5f; row < radius; row += 1) {                        // the rounded top and bottom, a line at a time
+        const float up = radius - row, inset = radius - std::sqrt(radius * radius - up * up);
+        Box(x, y - size / 2 + row, size - 2 * inset, 1.05f, shade);
+        Box(x, y + size / 2 - row, size - 2 * inset, 1.05f, shade);
+    }
+}
+
+// PlayStation's circle button: a ring on a round button.
+void Circle(float x, float y) {
+    Rounded(x, y, kKey, kKey / 2, 255);
+    Rounded(x, y, 17, 8.5f, 0);
+    Rounded(x, y, 12, 6, 255);
 }
 
 void Key(const char* text, Shape shape, float x, float y) {
     const float radius = shape == Shape::Button ? kKey / 2 : shape == Shape::Trigger ? 7.0f : 0;
-    Box(x, y, kKey, kKey - 2 * radius + (radius > 0 ? 0.01f : 0));
-    for (float row = 0.5f; row < radius; row += 1) {                        // the rounded top and bottom, a line at a time
-        const float up = radius - row, inset = radius - std::sqrt(radius * radius - up * up);
-        Box(x, y - kKey / 2 + row, kKey - 2 * inset, 1.05f);
-        Box(x, y + kKey / 2 - row, kKey - 2 * inset, 1.05f);
-    }
+    Rounded(x, y, kKey, radius, 255);
     char letter[200];
     snprintf(letter, sizeof(letter), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$%s' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
              g_cfg.keyFont, g_screen.Font(g_cfg.keySize), text);
@@ -395,8 +407,8 @@ void Text(const char* text, float right, float y) {
 void DrawAmount(int amount, bool pad) {
     const float more = g_cfg.lineRight - kKey / 2, less = more - kDistance;
     if (pad) {
-        Key("LT", Shape::Trigger, less, g_cfg.lineY);
-        Key("RT", Shape::Trigger, more, g_cfg.lineY);
+        Key(g_cfg.playStation ? "L2" : "LT", Shape::Trigger, less, g_cfg.lineY);
+        Key(g_cfg.playStation ? "R2" : "RT", Shape::Trigger, more, g_cfg.lineY);
     } else {
         Key(g_keyLess, less, g_cfg.lineY);
         Key(g_keyMore, more, g_cfg.lineY);
@@ -409,7 +421,8 @@ void DrawAmount(int amount, bool pad) {
 // Stands above the game's own hints, which take one or two rows.
 void DrawStop(int rows, bool pad) {
     const float y = g_cfg.stopY - static_cast<float>(rows - 1) * kRow, x = g_cfg.lineRight - kKey / 2;
-    if (pad) Key("B", Shape::Button, x, y);
+    if (pad && g_cfg.playStation) Circle(x, y);
+    else if (pad) Key("B", Shape::Button, x, y);
     else Key(g_keyStop, x, y);
     Text("Stop", x - kKey / 2 - kGap, y);
 }
@@ -421,7 +434,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.5.0, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
+    Log(GameTimer(), "Campfire Queue 0.5.1, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook

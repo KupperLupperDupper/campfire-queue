@@ -136,7 +136,7 @@ API PUINT64 nativeCall() {
     case 0xB86F7CC2DC67AC60: reinterpret_cast<UINT64*>(args[1])[1] = args[0] - 40 + 9000; result = 1; break;
     case 0x6323AD277C4A2AFB: result = args[0] == 701 ? reinterpret_cast<UINT64>(sc.count) : reinterpret_cast<UINT64>("1"); break;
     case 0x546E342E01DE71CF: result = !sc.hintsUnknown && HintsShow(); break;
-    case 0x405224591DF02025: ++res.boxes; if (state == Idle || state == Coffee) ++res.stray; break;
+    case 0x405224591DF02025: ++res.boxes; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
     case 0xFA925AC00EB830B9: {
         // Like the game, hand out a copy: the caller's buffer may be gone when the text is used.
         static char copies[16][256];
@@ -157,7 +157,7 @@ API PUINT64 nativeCall() {
         if (styled.find("$body") != std::string::npos) strncpy_s(res.text, text.c_str(), _TRUNCATE);
         else if (styled.find("$title") != std::string::npos && text.find("Amount") == 0) strncpy_s(res.line, text.c_str(), _TRUNCATE);
         else if (text == "Stop") { ++res.stops; if (!sc.hintsUnknown && !HintsShow()) ++res.stray; }
-        else if (sc.pad && (text == "LT" || text == "RT" || text == "B")) ++res.padKeys;
+        else if (sc.pad && (sc.playStation ? text == "L2" || text == "R2" : text == "LT" || text == "RT" || text == "B")) ++res.padKeys;
         else if (sc.pad || (text != "A" && text != "D" && text != "F")) ++res.stray;
         break;
     }

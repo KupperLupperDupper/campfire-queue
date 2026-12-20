@@ -28,7 +28,7 @@ The number is fixed once it has started. Press **F** to stop. The current item i
 
 On other controllers it is the two triggers and the right one of the four face buttons.
 
-The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input, and the mod's own lines in the game still say LT, RT and B.
+The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input. Set `pad_buttons=1` in `CampfireQueue.ini` to see L2, R2 and the circle in the game instead of LT, RT and B.
 
 The game's own "craft faster" button is held down for you. Set `fast_craft=0` for the normal speed. Keys and looks are changed in `CampfireQueue.ini`. Problems are written to `CampfireQueue.log` next to it.
 
