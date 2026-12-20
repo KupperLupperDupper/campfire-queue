@@ -21,12 +21,14 @@ To remove the mod, delete `CampfireQueue.asi`, `CampfireQueue.ini` and `Campfire
 
 The number is fixed once it has started. Press **F** to stop. The current item is finished, and you use it or stow it yourself. It also stops when the materials run out, the satchel is full or you leave the fire. Ammo, food and tonics work the same way; coffee is left alone.
 
-| | Keyboard | Controller |
-|---|---|---|
-| Fewer / more | A / D | LT / RT |
-| Stop | F | B |
+| | Keyboard | Xbox controller | PlayStation controller |
+|---|---|---|---|
+| Fewer / more | A / D | LT / RT | L2 / R2 |
+| Stop | F | B | Circle |
 
-Windows must see the controller as an Xbox controller; a PlayStation controller needs Steam Input.
+On other controllers it is the two triggers and the right one of the four face buttons.
+
+The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input, and the mod's own lines in the game still say LT, RT and B.
 
 The game's own "craft faster" button is held down for you. Set `fast_craft=0` for the normal speed. Keys and looks are changed in `CampfireQueue.ini`. Problems are written to `CampfireQueue.log` next to it.
 
