@@ -1,0 +1,575 @@
+// Campfire Queue: repeats the game's own crafting a chosen number of times.
+// It reads the game's prompt table and presses prompts. It never hooks code, writes globals or touches the inventory.
+#include "pad.h"
+#include "queue.h"
+#include "screen.h"
+#include "scripthook.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <map>
+#include <cstdio>
+#include <cstdarg>
+#include <share.h>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "version.lib")
+#pragma comment(lib, "user32.lib")
+
+namespace {
+
+// Global_1945188 in the 1.0.1491.50 scripts: an array (count first) of 48 prompts with 18 slots each.
+constexpr int kTable = 1945188, kSlots = 48, kStride = 18;
+constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16;
+constexpr int kInUse = 2, kDisabled = 4;
+constexpr UINT32 kPlayerCamp = 954940763u, kInteractiveCampfire = 2790161247u;
+
+HMODULE g_module;
+std::string g_base;                  // path without extension, next to the .asi
+std::atomic<int> g_steps{0};         // presses of the amount keys since the last frame: up minus down
+std::atomic<bool> g_stop{false}, g_moved{false};     // the stop key, and a key that selects another recipe
+int g_keyLess = 'A', g_keyMore = 'D', g_keyStop = 'F';
+
+struct Config {
+    bool checkVersion = true, keyFallback = true;
+    int textStyle = 2;               // 0 none, 1 the game's objective message, 2 drawn the same way
+    // Right edge, middle of the amount line in the menu and of the stop line while crafting, in 1920x1080 pixels.
+    float lineRight = 1863, lineY = 777, stopY = 914;
+    int messageSize = 29;
+    float messageY = 1010;
+    int stopDelay = 2000;            // ms before "Stop" shows, if the game does not tell when its own hints show
+    int keySize = 17, textSize = 27;
+    float keyDrop = 1, textDrop = 2;         // moves the letters down
+    char keyFont[32] = "gamername";
+    int keyStow = 'R', keyAgain = VK_RETURN;
+    bool fastCraft = true;
+} g_cfg;
+cq::Screen g_screen;
+
+FILE* g_log;
+void Log(int now, const char* format, ...) {
+    if (!g_log) return;
+    fprintf(g_log, "[%8d] ", now);
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_log, format, args);
+    va_end(args);
+    fputc('\n', g_log);
+    fflush(g_log);
+}
+
+int Int(const char* key, int fallback) {
+    return static_cast<int>(GetPrivateProfileIntA("General", key, fallback, (g_base + ".ini").c_str()));
+}
+
+void LoadConfig() {
+    g_keyLess = Int("less_key", 'A');
+    g_keyMore = Int("more_key", 'D');
+    g_keyStop = Int("stop_key", 'F');
+    g_cfg.checkVersion = Int("check_version", 1) != 0;
+    g_cfg.keyFallback = Int("key_fallback", 1) != 0;
+    g_cfg.keyStow = Int("stow_key", 'R');
+    g_cfg.keyAgain = Int("again_key", VK_RETURN);
+}
+
+// Read again twice a second while the line is shown, so the looks can be changed without a restart.
+void LoadLooks() {
+    g_cfg.textStyle = Int("text_style", 2);
+    g_cfg.messageSize = std::clamp(Int("message_size", 29), 8, 60);
+    g_cfg.messageY = static_cast<float>(Int("message_y", 1010));
+    g_cfg.fastCraft = Int("fast_craft", 1) != 0;
+    g_screen.edges = Int("hints_at_edge", 1) != 0;
+    g_cfg.stopDelay = Int("stop_delay", 2000);
+    g_cfg.lineRight = static_cast<float>(Int("line_right", 1863));
+    g_cfg.lineY = static_cast<float>(Int("line_y", 777));
+    g_cfg.stopY = static_cast<float>(Int("stop_y", 914));
+    g_cfg.keySize = std::clamp(Int("key_size", 17), 8, 40);
+    g_cfg.keyDrop = static_cast<float>(Int("key_drop", 1));
+    g_cfg.textSize = std::clamp(Int("text_size", 27), 8, 40);
+    g_cfg.textDrop = static_cast<float>(Int("text_drop", 2));
+    GetPrivateProfileStringA("General", "key_font", "gamername", g_cfg.keyFont, sizeof(g_cfg.keyFont), (g_base + ".ini").c_str());
+}
+
+std::string GameVersion() {
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    DWORD ignored, size = GetFileVersionInfoSizeA(path, &ignored);
+    std::vector<char> data(size);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (!size || !GetFileVersionInfoA(path, 0, size, data.data()) ||
+        !VerQueryValueA(data.data(), "\\", reinterpret_cast<void**>(&info), &length) || !info) return "unknown";
+    char out[64];
+    snprintf(out, sizeof(out), "%u.%u.%u.%u", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS),
+             HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
+    return out;
+}
+
+// Natives
+int GameTimer() { return Invoke<int>(0x4F67E8ECA7D3F667); }
+bool ScriptRuns(UINT32 hash) { return Invoke<int>(0x8E34C953364A76DD, hash) > 0; }
+UINT32 ThreadHash(int thread) { return Invoke<UINT32>(0x724CB89D35B283D0, thread); }
+bool PromptValid(int prompt) { return Invoke<int>(0x347469FBDD1589A9, prompt) != 0; }
+bool PromptFillsItself(int prompt) { return Invoke<int>(0x8010BEBD0D5ED5BC, prompt) != 0; }
+void SetControl(UINT32 control) { Invoke<int>(0xE8A25867FBA3B05E, 0, control, 1.0f); }
+
+const char* Literal(const char* text) { return Invoke<const char*>(0xFA925AC00EB830B9, 10, "LITERAL_STRING", text); }
+
+// Shows short messages at the bottom. Style 2 draws them the way the game's objective message looks. Style 1 hands them to the
+// game, which shows them one after the other and so falls behind when ammo is made.
+class Messages {
+public:
+    void Show(const char* text, int now, int ms) {
+        if (g_cfg.textStyle == 1) {
+            if (now < until_) Invoke<void>(0xDD1232B332CBB9E7, 3, 1, 0);        // UI_FEED_CLEAR_CHANNEL: objectives
+            UINT64 options[13] = {}, content[2] = {};
+            options[0] = static_cast<UINT64>(ms);
+            content[1] = reinterpret_cast<UINT64>(Literal(text));
+            Invoke<int>(0xCEDBF17EFCC0E4A4, options, content, 1);               // _UI_FEED_POST_OBJECTIVE
+        }
+        snprintf(text_, sizeof(text_), "%s", text);
+        until_ = now + ms;
+    }
+    void Update(int now) const {
+        if (g_cfg.textStyle != 2 || now >= until_) return;
+        const int alpha = (std::min)(255, (until_ - now) * 255 / 400);          // fades out at the end
+        char styled[256];
+        snprintf(styled, sizeof(styled), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$body' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
+                 g_screen.Font(g_cfg.messageSize), text_);
+        for (int shadow = 2; shadow >= 0; shadow -= 2) {
+            const int shade = shadow ? 0 : 255;
+            Invoke<void>(0x16FA5CE47F184F1E, shade, shade, shade, alpha);       // _BG_SET_TEXT_COLOR
+            Invoke<void>(0x16794E044C9EFB58, Literal(styled), g_screen.Px(static_cast<float>(shadow)) * 2 / g_screen.width,   // _BG_DISPLAY_TEXT
+                         (g_screen.Y(g_cfg.messageY + static_cast<float>(shadow)) - g_screen.Px(static_cast<float>(g_cfg.messageSize) * 0.73f)) / g_screen.height);
+        }
+    }
+
+private:
+    char text_[96] = "";
+    int until_ = 0;
+};
+
+int Slot(int entry, int field) {
+    UINT64* p = getGlobalPtr(kTable + 1 + entry * kStride + field);
+    return p ? static_cast<int>(*p) : 0;
+}
+
+bool TableLooksRight(int& header) {
+    UINT64* p = getGlobalPtr(kTable);
+    header = p ? static_cast<int>(*p) : -1;
+    return header >= kSlots && header <= kSlots + 2;
+}
+
+std::vector<cq::Prompt> ReadPrompts() {
+    std::vector<cq::Prompt> prompts;
+    for (int i = 0; i < kSlots; ++i) {
+        const int flags = Slot(i, kFlags);
+        if (!(flags & kInUse)) continue;
+        const UINT32 owner = ThreadHash(Slot(i, kThread));
+        if (owner != kPlayerCamp && owner != kInteractiveCampfire) continue;
+        const int handle = Slot(i, kHandle);
+        if (!PromptValid(handle)) continue;
+        const UINT32 control = static_cast<UINT32>(Slot(i, kControl));
+        prompts.push_back({control, Slot(i, kPriority), !(flags & kDisabled),
+                           control == cq::control::ContextA && PromptFillsItself(handle),
+                           Invoke<int>(0x546E342E01DE71CF, handle) != 0});         // _UI_PROMPT_IS_ACTIVE
+    }
+    return prompts;
+}
+
+// The size of the game's picture, from its window. Kept as it was while the game is minimized.
+void ReadScreen(int now) {
+    RECT best{};
+    EnumWindows([](HWND window, LPARAM result) -> BOOL {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        RECT r{}, &most = *reinterpret_cast<RECT*>(result);
+        if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetClientRect(window, &r) && r.right * r.bottom > most.right * most.bottom) most = r;
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&best));
+    if (best.right < 320 || best.bottom < 200) return;
+    const float width = static_cast<float>(best.right), height = static_cast<float>(best.bottom);
+    if (width == g_screen.width && height == g_screen.height) return;
+    g_screen.width = width;
+    g_screen.height = height;
+    Log(now, "resolution %ld x %ld", best.right, best.bottom);
+}
+
+bool GameInFront() {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    return process == GetCurrentProcessId();
+}
+
+// The controller, read through Windows' XInput, since the game has no control for LT in the crafting menu.
+class Pad {
+public:
+    // The game decides whether the keyboard or a controller is in use.
+    static bool InUse() { return Invoke<int>(0xA571D46727E2B718, 0) == 0; }     // IS_USING_KEYBOARD_AND_MOUSE
+
+    cq::PadInput Read(bool inUse, int now) {
+        if (!inUse || !GameInFront() || !Load()) { reader_.Reset(); return {}; }
+        State s{};
+        if (index_ < 0 || get_(index_, &s) != ERROR_SUCCESS) {
+            index_ = -1;
+            reader_.Reset();
+            if (now < nextSearch_) return {};       // asking for a controller that is not there is slow
+            nextSearch_ = now + 2000;
+            for (DWORD i = 0; i < 4 && index_ < 0; ++i) if (get_(i, &s) == ERROR_SUCCESS) index_ = static_cast<int>(i);
+            Log(now, index_ < 0 ? "a controller is in use, but Windows' XInput does not see it" : "controller %d found", index_);
+            if (index_ < 0) return {};
+        }
+        return reader_.Update({s.buttons, s.leftTrigger, s.rightTrigger, s.leftY}, now);
+    }
+
+private:
+    struct State { DWORD packet; WORD buttons; BYTE leftTrigger, rightTrigger; SHORT leftX, leftY, rightX, rightY; };     // XINPUT_STATE
+    using Get = DWORD(WINAPI*)(DWORD, State*);
+    bool Load() {
+        if (!tried_) {
+            tried_ = true;
+            if (HMODULE dll = LoadLibraryExA("xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
+                get_ = reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(dll, "XInputGetState")));
+        }
+        return get_ != nullptr;
+    }
+    cq::PadReader reader_;
+    Get get_ = nullptr;
+    bool tried_ = false;
+    int index_ = -1, nextSearch_ = 0;
+};
+
+// Presses: first through the game's control system, then as a real key if the game does not react.
+class Presser {
+public:
+    void Update(cq::Action action, int pressingMs, int now) {
+        if (action == cq::Action::None) { Release(); return; }
+        const bool down = pressingMs % 350 < 100;
+        if (!down) { Release(); return; }
+        if (pressingMs < 1800 || !g_cfg.keyFallback) {
+            SetControl(action == cq::Action::Stow ? cq::control::ContextX
+                       : action == cq::Action::Again ? cq::control::ContextA : cq::control::MenuAccept);
+            return;
+        }
+        if (key_) return;
+        if (!GameInFront()) return;      // never type into another program
+        key_ = action == cq::Action::Stow ? g_cfg.keyStow : g_cfg.keyAgain;
+        Log(now, "control press had no effect, using key %d", key_);
+        Send(key_, true);
+    }
+    void Release() { if (key_) { Send(key_, false); key_ = 0; } }
+
+private:
+    static void Send(int key, bool down) {
+        INPUT input{};
+        input.type = INPUT_KEYBOARD;
+        input.ki.wScan = static_cast<WORD>(MapVirtualKeyA(key, MAPVK_VK_TO_VSC));
+        input.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
+        SendInput(1, &input, sizeof(input));
+    }
+    int key_ = 0;
+};
+
+// A count the game wrote as text. The pointer comes from the game, so a bad one must not crash it.
+int ParseCount(const char* text) {
+    __try {
+        if (!text || !*text) return -1;
+        if (*text == '-') return 0;
+        int value = 0;
+        for (int i = 0; i < 6 && text[i]; ++i) {
+            if (text[i] < '0' || text[i] > '9') return -1;
+            value = value * 10 + (text[i] - '0');
+        }
+        return value;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// How many of the selected recipe can be made. The crafting menu keeps a "count" for each recipe: the smaller of what
+// the materials give and what the satchel has room for. The selected recipe is the one whose description is shown.
+class RecipeLimit {
+public:
+    void Reset() { next_ = 0; limit_ = -1; }
+    int Item() const { return item_; }
+    // -1 when it is not known
+    int Read(int now) {
+        const int shown = Shown();
+        if (shown == shown_ && now < next_) return limit_;
+        shown_ = shown;
+        next_ = now + 100;
+        int item = 0;
+        const int found = Find(shown, item);
+        if (found != limit_ || item != item_) Log(now, "recipe %08X: room and materials for %d", item, found);
+        item_ = item;
+        return limit_ = found;
+    }
+
+private:
+    static constexpr int kRecipes = 1911914, kRecipeStride = 9, kMostRecipes = 175, kRecipeCount = 1576, kEntry = 1;
+
+    static int Shown() {
+        const int menu = Invoke<int>(0x0C827D175F1292F2, "CraftingDatastore");          // _DATABINDING_GET_DATA_CONTAINER_FROM_PATH
+        return menu ? Invoke<int>(0x9B535990B01B62DE, menu, "RPGDescription") : 0;      // _READ_DATA_HASH_STRING_FROM_PARENT
+    }
+    int Find(int shown, int& item) {
+        UINT64* size = getGlobalPtr(kRecipes);
+        UINT64* used = getGlobalPtr(kRecipes + kRecipeCount);
+        if (!shown || !size || static_cast<int>(*size) != kMostRecipes || !used) return -1;
+        int most = -1;
+        const int count = std::clamp(static_cast<int>(*used), 0, kMostRecipes);
+        for (int i = 0; i < count; ++i) {
+            const int entry = static_cast<int>(*getGlobalPtr(kRecipes + 1 + i * kRecipeStride + kEntry));
+            if (!entry || !Invoke<int>(0x1E7130793AAAAB8D, entry)) continue;            // DATABINDING_IS_ENTRY_VALID
+            const int output = Invoke<int>(0xFFC566A4801F6B40, entry, "eOutputItem");   // _READ_DATA_INT_FROM_PARENT
+            if (Description(output) != shown) continue;
+            item = output;
+            // The same item can be listed twice with different materials. Take the larger; the game itself stops earlier.
+            most = (std::max)(most, ParseCount(Invoke<const char*>(0x6323AD277C4A2AFB, entry, "count")));   // _READ_DATA_STRING_FROM_PARENT
+        }
+        return most;
+    }
+    int Description(int item) {
+        const auto known = descriptions_.find(item);
+        if (known != descriptions_.end()) return known->second;
+        UINT64 data[64] = {};
+        data[2] = 5;            // array sizes the scripts set before the call
+        data[18] = 8;
+        const bool ok = Invoke<int>(0xB86F7CC2DC67AC60, item, &data[0]) != 0;           // _ITEMDATABASE_FILLOUT_UI_DATA
+        return descriptions_[item] = ok ? static_cast<int>(data[1]) : 0;
+    }
+
+    std::map<int, int> descriptions_;
+    int next_ = 0, limit_ = -1, item_ = 0, shown_ = 0;
+};
+
+// Lines in the style of the game's key hints: "Amount: 5 [A][D]" in the menu and "Stop [F]" while crafting. They are drawn by
+// hand: the game hides a real prompt on A and D in the crafting menu. The keys are read from the keyboard.
+namespace keys {
+constexpr float kKey = 31, kDistance = 36, kGap = 10, kRow = 48.6f;     // measured in a 1920x1080 screenshot
+enum class Shape { Key, Trigger, Button };                              // square, rounded, round
+
+// All places are in 1920x1080 pixels; g_screen turns them into the current resolution. Text sizes are real pixels.
+void Label(const char* styled, float x, float centerY, int size, int shade) {
+    Invoke<void>(0x16FA5CE47F184F1E, shade, shade, shade, 255);             // _BG_SET_TEXT_COLOR
+    Invoke<void>(0x16794E044C9EFB58, Literal(styled), x,                    // _BG_DISPLAY_TEXT
+                 (g_screen.Y(centerY) - g_screen.Px(static_cast<float>(size) * 0.73f)) / g_screen.height);
+}
+
+void Box(float x, float y, float width, float height) {
+    Invoke<void>(0x405224591DF02025, g_screen.X(x) / g_screen.width, g_screen.Y(y) / g_screen.height,           // DRAW_RECT
+                 g_screen.Px(width) / g_screen.width, g_screen.Px(height) / g_screen.height, 255, 255, 255, 255, 0, 0);
+}
+
+void Key(const char* text, Shape shape, float x, float y) {
+    const float radius = shape == Shape::Button ? kKey / 2 : shape == Shape::Trigger ? 7.0f : 0;
+    Box(x, y, kKey, kKey - 2 * radius + (radius > 0 ? 0.01f : 0));
+    for (float row = 0.5f; row < radius; row += 1) {                        // the rounded top and bottom, a line at a time
+        const float up = radius - row, inset = radius - std::sqrt(radius * radius - up * up);
+        Box(x, y - kKey / 2 + row, kKey - 2 * inset, 1.05f);
+        Box(x, y + kKey / 2 - row, kKey - 2 * inset, 1.05f);
+    }
+    char letter[200];
+    snprintf(letter, sizeof(letter), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$%s' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
+             g_cfg.keyFont, g_screen.Font(g_cfg.keySize), text);
+    Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + g_cfg.keyDrop, g_cfg.keySize, 0);
+}
+void Key(int key, float x, float y) {
+    const char letter[2] = {static_cast<char>(MapVirtualKeyA(key, MAPVK_VK_TO_CHAR) & 0x7F), 0};
+    Key(letter, Shape::Key, x, y);
+}
+
+// The text ends at the given place, with the shadow the game's own hints have.
+void Text(const char* text, float right, float y) {
+    char styled[200];
+    for (int shadow = 2; shadow >= 0; shadow -= 2) {
+        const float margin = g_screen.width - g_screen.X(right + static_cast<float>(shadow));
+        snprintf(styled, sizeof(styled), "<TEXTFORMAT RIGHTMARGIN='%d'><P ALIGN='Right'><FONT FACE='$title' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
+                 static_cast<int>(margin + 0.5f), g_screen.Font(g_cfg.textSize), text);
+        Label(styled, 0, y + g_cfg.textDrop + static_cast<float>(shadow), g_cfg.textSize, shadow ? 0 : 255);
+    }
+}
+
+void DrawAmount(int amount, bool pad) {
+    const float more = g_cfg.lineRight - kKey / 2, less = more - kDistance;
+    if (pad) {
+        Key("LT", Shape::Trigger, less, g_cfg.lineY);
+        Key("RT", Shape::Trigger, more, g_cfg.lineY);
+    } else {
+        Key(g_keyLess, less, g_cfg.lineY);
+        Key(g_keyMore, more, g_cfg.lineY);
+    }
+    char text[32];
+    snprintf(text, sizeof(text), "Amount: %d", amount);
+    Text(text, less - kKey / 2 - kGap, g_cfg.lineY);
+}
+
+// Stands above the game's own hints, which take one or two rows.
+void DrawStop(int rows, bool pad) {
+    const float y = g_cfg.stopY - static_cast<float>(rows - 1) * kRow, x = g_cfg.lineRight - kKey / 2;
+    if (pad) Key("B", Shape::Button, x, y);
+    else Key(g_keyStop, x, y);
+    Text("Stop", x - kKey / 2 - kGap, y);
+}
+
+}  // namespace keys
+
+void ScriptMain() {
+    LoadConfig();
+    LoadLooks();
+    g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
+    const std::string version = GameVersion();
+    Log(GameTimer(), "Campfire Queue 0.5.0, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
+    if (g_cfg.checkVersion && version != "1.0.1491.50") {
+        Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
+        while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
+    }
+
+    cq::PhaseTracker tracker;
+    cq::Queue queue;
+    Presser presser;
+    Messages messages;
+    RecipeLimit limit;
+    Pad pad;
+    cq::Phase last = cq::Phase::None;
+    bool nearFire = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false;
+    int held = 0, waitUntil = 0, waitItem = 0;      // presses right after a move wait for the game to select the new recipe
+    int queueStart = 0, nextCheck = 0, amount = 1, most = cq::Queue::kMax;
+
+    while (true) {
+        scriptWait(0);
+        const int now = GameTimer();
+        int steps = g_steps.exchange(0);
+        bool stop = g_stop.exchange(false), moved = g_moved.exchange(false);
+        auto say = [&](const char* text) { messages.Show(text, now, 4000); };
+
+        if (now >= nextCheck) {
+            nextCheck = now + 500;
+            if (last == cq::Phase::Menu || queue.Active()) { LoadLooks(); ReadScreen(now); }
+            nearFire = ScriptRuns(kPlayerCamp) || ScriptRuns(kInteractiveCampfire);
+            if (nearFire && !tableOk) {
+                int header;
+                tableOk = TableLooksRight(header);
+                if (tableOk || !tableLogged) Log(now, "prompt table header %d: %s", header, tableOk ? "ok" : "unexpected, staying off");
+                tableLogged = true;
+            }
+        }
+        if (!nearFire || !tableOk) {
+            if (queue.Active()) { queue.End(cq::Stop::LeftCrafting); Log(now, "%s", cq::Text(queue.LastStop())); }
+            presser.Release();
+            amount = 1;
+            fromMenu = false;
+            messages.Update(now);
+            continue;
+        }
+
+        const bool usingPad = Pad::InUse();
+        const cq::PadInput input = pad.Read(usingPad, now);
+        steps += input.steps;
+        stop |= input.stop;
+        moved |= input.moved;
+
+        const std::vector<cq::Prompt> prompts = ReadPrompts();
+        const cq::Phase phase = tracker.Update(prompts);
+        if (phase != last) {
+            std::string detail;
+            char part[48];
+            for (const cq::Prompt& p : prompts) {
+                snprintf(part, sizeof(part), " %08X/p%d%s%s", p.control, p.priority, p.enabled ? "" : "/off", p.autoFill ? "/fill" : "");
+                detail += part;
+            }
+            Log(now, "phase %s -> %s |%s", cq::Name(last), cq::Name(phase), detail.c_str());
+            last = phase;
+            if (phase == cq::Phase::Menu) limit.Reset();
+        }
+
+        if (phase == cq::Phase::Idle) { amount = 1; fromMenu = false; }
+        if (phase == cq::Phase::Menu) {
+            fromMenu = true;
+            if (moved) { waitUntil = now + 400; waitItem = limit.Item(); }
+            const int possible = limit.Read(now);
+            most = possible < 0 ? cq::Queue::kMax : std::clamp(possible, 1, cq::Queue::kMax);
+            held += steps;
+            if (now >= waitUntil || limit.Item() != waitItem) {
+                waitUntil = 0;
+                if (held > 0 && amount >= most) say("No materials or satchel room for more");
+                amount += held;
+                held = 0;
+            }
+            amount = std::clamp(amount, 1, most);
+        } else {
+            held = waitUntil = 0;
+        }
+
+        const bool hints = std::any_of(prompts.begin(), prompts.end(), [](const cq::Prompt& p) { return p.active; });
+        if (hints && phase == cq::Phase::Working) hintsWork = true;
+
+        const bool wasActive = queue.Active();
+        const int before = wasActive ? queue.Current() : 0;
+        // The recipe was started from the menu. Coffee gives no phase, so it never gets here.
+        if (fromMenu && phase == cq::Phase::Working) {
+            fromMenu = false;
+            if (amount > 1 && !wasActive) { queue.Start(amount, phase, now); queueStart = now; Log(now, "queue of %d", amount); }
+        }
+        if (wasActive && stop && queue.Current() < queue.Target()) {
+            queue.End(cq::Stop::Asked);      // the player puts the item away or uses it
+        }
+
+        // Holds the game's own "craft faster" button down for as long as it can be held.
+        const bool faster = g_cfg.fastCraft && phase == cq::Phase::Working &&
+                            std::any_of(prompts.begin(), prompts.end(), [](const cq::Prompt& p) { return p.autoFill && p.enabled; });
+        if (faster) SetControl(cq::control::ContextA);
+        if (faster != wasFaster) Log(now, faster ? "craft faster: held" : "craft faster: released");
+        wasFaster = faster;
+
+        const cq::Action action = queue.Tick(phase, now);
+        presser.Update(action, queue.PressingMs(now), now);
+        if (queue.Active() && queue.Current() != before) {
+            char text[48];
+            snprintf(text, sizeof(text), "Crafting %d of %d", queue.Current(), queue.Target());
+            Log(now, "%s", text);
+            say(text);
+        }
+        if (wasActive && !queue.Active()) {
+            Log(now, "%s (%d of %d)", cq::Text(queue.LastStop()), queue.Current(), queue.Target());
+            say(cq::Text(queue.LastStop()));
+        }
+
+        if (phase == cq::Phase::Menu) {
+            keys::DrawAmount(amount, usingPad);
+        } else if (phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
+                   (hints || (!hintsWork && now - queueStart >= g_cfg.stopDelay))) {      // together with the game's own hints
+            keys::DrawStop(prompts.size() > 1 ? 2 : 1, usingPad);
+        }
+        messages.Update(now);
+    }
+}
+
+void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
+    if (isUp) return;       // repeats while the key is held count too, so a large number is quick to set
+    if (static_cast<int>(key) == g_keyMore) ++g_steps;
+    else if (static_cast<int>(key) == g_keyLess) --g_steps;
+    else if (static_cast<int>(key) == g_keyStop) g_stop = true;
+    else if (key == VK_UP || key == VK_DOWN || key == 'W' || key == 'S' || key == 'Q' || key == 'E') g_moved = true;
+}
+
+}  // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
+        char path[MAX_PATH];
+        GetModuleFileNameA(module, path, MAX_PATH);
+        g_base = path;
+        g_base.resize(g_base.find_last_of('.'));
+        DisableThreadLibraryCalls(module);
+        scriptRegister(module, ScriptMain);
+        keyboardHandlerRegister(OnKey);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        keyboardHandlerUnregister(OnKey);
+        scriptUnregister(module);
+    }
+    return TRUE;
+}
