@@ -7,6 +7,13 @@ Makes a chosen number of items at a campfire in **Red Dead Redemption 2 story mo
 - Alexander Blade's [ScriptHookRDR2](http://www.dev-c.com/rdr2/scripthookrdr2/) and an ASI loader.
 - Story mode only. Remove script mods before you play Red Dead Online.
 
+## Install
+1. Install ScriptHookRDR2 first.
+2. Download the zip from the [latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest).
+3. Close the game and put `CampfireQueue.asi` and `CampfireQueue.ini` in the game folder, next to `RDR2.exe`.
+
+To remove the mod, delete `CampfireQueue.asi`, `CampfireQueue.ini` and `CampfireQueue.log` from the game folder.
+
 ## Use
 1. Kneel by a campfire and open the crafting menu.
 2. Set the number at the lower right with **A** and **D**. It stops at what you have materials and satchel room for, and at 99. It starts at 1, which is normal crafting.
@@ -26,7 +33,7 @@ The game's own "craft faster" button is held down for you. Set `fast_craft=0` fo
 ### Not tried in the game yet
 A real controller, and other resolutions than 1920x1080, are only covered by the tests. Reports are welcome as issues. On a wide screen, set `hints_at_edge=0` if the lines stand too far out.
 
-## Build and install
+## Build it yourself
 You need Windows and the Visual Studio 2022 Build Tools with C++.
 
 ```powershell
@@ -34,7 +41,7 @@ You need Windows and the Visual Studio 2022 Build Tools with C++.
 ./build.ps1 -Install   # also copies it to the game, which must be closed
 ```
 
-The game is found through Steam; otherwise add `-Game "<folder>"`. To remove the mod, delete `CampfireQueue.asi`, `CampfireQueue.ini` and `CampfireQueue.log` from the game folder.
+The game is found through Steam; otherwise add `-Game "<folder>"`.
 
 ## How it works
 - The game's scripts `player_camp` and `interactive_campfire` share a table of button prompts. The mod reads it to see where in the crafting the player is, and presses the prompts through the game's control system.
