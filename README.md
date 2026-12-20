@@ -4,7 +4,7 @@ Makes a chosen number of items at a campfire in **Red Dead Redemption 2 story mo
 
 ## Requirements
 - Game version **1.0.1491.50**. On any other version the mod turns itself off.
-- Alexander Blade's [ScriptHookRDR2](http://www.dev-c.com/rdr2/scripthookrdr2/) and an ASI loader.
+- ScriptHookRDR2 and an ASI loader: either Alexander Blade's [ScriptHookRDR2](http://www.dev-c.com/rdr2/scripthookrdr2/) or [ScriptHookRDR2 V2](https://www.nexusmods.com/reddeadredemption2/mods/1472). V2 2.0 exports every function the mod uses, with the same signatures; the mod has been played with Alexander Blade's.
 - Story mode only. Remove script mods before you play Red Dead Online.
 
 ## Install
