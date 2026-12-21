@@ -193,7 +193,7 @@ API void scriptWait(DWORD) {
     if (sc.changeAt && now >= sc.changeAt) { sc.changeAt = 0; Key('D'); }
     if (sc.lateFocus && state == Menu && now - since > 500 && now - since <= 516) Key(VK_DOWN);
     if (sc.stopAt && now >= sc.stopAt) { sc.stopAt = 0; Key('F'); }
-    if (now > 300000) ExitThread(0);
+    if (now > sc.endAt) ExitThread(0);
 }
 extern "C" API void FakeRun(const FakeScenario* scenario, FakeResult* out) {
     sc = *scenario; res = {}; now = 16; handles = 0; memset(g, 0, sizeof(g));

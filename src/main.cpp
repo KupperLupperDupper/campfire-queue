@@ -535,7 +535,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.6.0, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
+    Log(GameTimer(), "Campfire Queue 0.6.1, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
@@ -551,7 +551,7 @@ void ScriptMain() {
     cq::Phase last = cq::Phase::None;
     bool nearFire = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false, languageLogged = false;
     int held = 0, waitUntil = 0, waitItem = 0;      // presses right after a move wait for the game to select the new recipe
-    int queueStart = 0, nextCheck = 0, amount = 1, most = cq::Queue::kMax;
+    int queueStart = 0, nextCheck = 0, amount = 1, most = cq::Queue::kMaxUnknown;
 
     while (true) {
         scriptWait(0);
@@ -610,7 +610,7 @@ void ScriptMain() {
             fromMenu = true;
             if (moved) { waitUntil = now + 400; waitItem = limit.Item(); }
             const int possible = limit.Read(now);
-            most = possible < 0 ? cq::Queue::kMax : std::clamp(possible, 1, cq::Queue::kMax);
+            most = possible < 0 ? cq::Queue::kMaxUnknown : (std::max)(possible, 1);
             if (!usingPad) {
                 steps += keys::Clicked(now);                     // a click on A or D counts as the key
                 if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);   // SET_MOUSE_CURSOR_STYLE: the pointing hand, as on the game's hints

@@ -7,6 +7,7 @@ struct FakeScenario {
     int stopAt = 0;              // F is pressed
     int changeAt = 0;            // D is pressed while crafting, which must do nothing
     int leaveAt = 0;
+    int endAt = 300000;          // when the run ends, in game time
     int ammoWindow = 800;        // how long ammo crafting offers "again" inside its loop
     bool pad = false;            // a controller is in use
     bool playStation = false;    // pad_buttons=1

@@ -51,6 +51,11 @@ int main() {
     s = {}; s.more = 9; s.count = "3"; r = Run("room for 3, asked for 10", s, 3, "Done");
     if (strcmp(r.line, "Amount: 3")) { printf("FAIL line %s\n", r.line); ++failures; }
     s = {}; s.count = reinterpret_cast<const char*>(16); Run("count cannot be read", s, 5, "Done");
+    // The game's own limit is the only one, also above 99. The mod's 99 is for when it cannot be read.
+    s = {}; s.recipe = FakeAmmo; s.materials = 200; s.more = 199; s.count = "150"; s.endAt = 900000; r = Run("room for 150, asked for 200", s, 150, "Done");
+    if (strcmp(r.line, "Amount: 150")) { printf("FAIL line %s\n", r.line); ++failures; }
+    s.count = reinterpret_cast<const char*>(16); r = Run("no count, asked for 200", s, 99, "Done");
+    if (strcmp(r.line, "Amount: 99")) { printf("FAIL line %s\n", r.line); ++failures; }
     s = {}; s.hintsUnknown = true; r = Run("hints not reported", s, 5, "Done");
     if (!r.stops) { printf("FAIL no stop line\n"); ++failures; }
     s = {}; s.lateFocus = true; Run("amount set right after a move", s, 5, "Done");

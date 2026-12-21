@@ -60,7 +60,7 @@ To remove the mod, delete `CampfireQueue.asi`, `CampfireQueue.ini` and `Campfire
 ## ✦ Use
 
 1. Kneel by a campfire and open the crafting menu.
-2. Set the amount at the lower right. The highest amount is what your materials and the room in your satchel allow, so it depends on which satchel you have and what is already in it. It never goes above 99, and it starts at 1, which is normal crafting.
+2. Set the amount at the lower right. The highest amount is what your materials and the room in your satchel allow, so it depends on which satchel you have and what is already in it. It starts at 1, which is normal crafting. If the mod cannot read the game's limit, the highest amount is 99.
 3. Start the recipe as usual. The rest is made by itself, and it stops at the amount.
 
 The amount is fixed once it has started. Stopping finishes the current item, and you use it or stow it yourself. The queue also stops when the materials run out, the satchel is full or you leave the fire.

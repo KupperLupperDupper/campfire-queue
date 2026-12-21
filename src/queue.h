@@ -93,7 +93,7 @@ public:
     static constexpr int kIdleMs = 1500;
     static constexpr int kPhaseLimitMs = 45000;
 
-    static constexpr int kMax = 99;
+    static constexpr int kMaxUnknown = 99;      // the highest amount when the game's own limit cannot be read
 
     bool Active() const { return active_; }
     int Target() const { return target_; }
