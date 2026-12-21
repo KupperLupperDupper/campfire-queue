@@ -72,7 +72,7 @@ The amount is fixed once it has started. Stopping finishes the current item, and
 
 On other controllers it is the two triggers and the right one of the four face buttons.
 
-The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input. Set `pad_buttons=1` in `CampfireQueue.ini` to see L2, R2 and the circle in the game instead of LT, RT and B.
+The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input: turn it on for the game in Steam, under Properties > Controller. The game then sees an Xbox controller and shows Xbox buttons, and so does the mod. If another mod gives the game PlayStation buttons, set `pad_buttons=1` in `CampfireQueue.ini` to see L2, R2 and the circle here too. Use one controller at a time; the mod reads the first one it finds.
 
 ## ✦ Settings
 
@@ -92,7 +92,8 @@ Problems are written to `CampfireQueue.log` next to the ini.
 ## ✦ Tested, and not tested
 
 - ✅ Played on keyboard at 1920x1080 with Alexander Blade's ScriptHookRDR2: food, tonics and ammo make exactly the chosen amount.
-- 🧪 Only covered by the tests so far: a real controller, other resolutions and wide screens, ScriptHookRDR2 V2, and how the game's letters show the texts in other alphabets than the Latin one.
+- ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input.
+- 🧪 Only covered by the tests so far: other resolutions and wide screens, ScriptHookRDR2 V2, and how the game's letters show the texts in other alphabets than the Latin one.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/campfire-queue/issues) or in the Bugs tab on Nexus Mods. Corrections to the translations from native speakers are very welcome.
 

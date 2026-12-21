@@ -55,7 +55,8 @@ int main() {
     CHECK(pad.Update(b, 32).stop && !pad.Update(b, 48).stop);
     CHECK(pad.Update(up, 64).moved && !pad.Update(up, 80).moved);
     CHECK(pad.Update(more, 100).steps == 1 && pad.Update(more, 200).steps == 0);
-    CHECK(pad.Update(more, 500).steps == 1 && pad.Update(more, 520).steps == 0 && pad.Update(more, 580).steps == 1);
+    CHECK(pad.Update(more, 500).steps == 1 && pad.Update(more, 520).steps == 0 && pad.Update(more, 550).steps == 1);
+    CHECK(pad.Update(more, 560).holding == 1);
     pad.Update(none, 600);
     CHECK(pad.Update(less, 620).steps == -1);
 

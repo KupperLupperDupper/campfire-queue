@@ -243,7 +243,7 @@ public:
             if (now < nextSearch_) return {};       // asking for a controller that is not there is slow
             nextSearch_ = now + 2000;
             for (DWORD i = 0; i < 4 && index_ < 0; ++i) if (get_(i, &s) == ERROR_SUCCESS) index_ = static_cast<int>(i);
-            Log(now, index_ < 0 ? "a controller is in use, but Windows' XInput does not see it" : "controller %d found", index_);
+            Log(GameTimer(), index_ < 0 ? "a controller is in use, but Windows' XInput does not see it" : "controller %d found", index_);
             if (index_ < 0) return {};
         }
         return reader_.Update({s.buttons, s.leftTrigger, s.rightTrigger, s.leftY}, now);
@@ -374,7 +374,7 @@ private:
 // hand: the game hides a real prompt on A and D in the crafting menu. The keys are read from the keyboard.
 namespace keys {
 constexpr float kKey = cq::kKeySize, kDistance = cq::kKeyDistance, kGap = 10, kRow = 48.6f;     // measured in a 1920x1080 screenshot
-enum class Shape { Key, Trigger, Button };                              // square, rounded, round
+enum class Shape { Key, Trigger, Button };                              // square, a flat plate, round
 
 // All places are in 1920x1080 pixels; g_screen turns them into the current resolution. Text sizes are real pixels.
 void Label(const char* styled, float x, float centerY, int size, int shade) {
@@ -388,31 +388,45 @@ void Box(float x, float y, float width, float height, int shade = 255) {
                  g_screen.Px(width) / g_screen.width, g_screen.Px(height) / g_screen.height, shade, shade, shade, 255, 0, 0);
 }
 
-void Rounded(float x, float y, float size, float radius, int shade) {
-    if (size > 2 * radius) Box(x, y, size, size - 2 * radius, shade);
-    for (float row = 0.5f; row < radius; row += 1) {                        // the rounded top and bottom, a line at a time
+void Plate(float x, float y, float width, float height, float radius, int shade) {
+    float row = 0.5f;
+    for (; row < radius; row += 1) {                                        // the rounded top and bottom, a line at a time
         const float up = radius - row, inset = radius - std::sqrt(radius * radius - up * up);
-        Box(x, y - size / 2 + row, size - 2 * inset, 1.05f, shade);
-        Box(x, y + size / 2 - row, size - 2 * inset, 1.05f, shade);
+        Box(x, y - height / 2 + row, width - 2 * inset, 1.05f, shade);
+        Box(x, y + height / 2 - row, width - 2 * inset, 1.05f, shade);
     }
+    const float middle = height - 2 * (row - 0.5f);
+    if (middle > 0) Box(x, y, width, middle + 0.05f, shade);
 }
+
+void Rounded(float x, float y, float size, float radius, int shade) { Plate(x, y, size, size, radius, shade); }
+
+// The game's controller icons, measured in 1920x1080 screenshots (2026-12-21): round buttons are 27.5 across, LT and RT (in the
+// item wheel) are square-cornered plates of 26 x 24, the letters are the hints' own font, and a soft shadow falls down to the right.
+constexpr float kButton = 27.5f, kPlateWidth = 26, kPlateHeight = 24, kPlateDistance = 31, kShadow = 1.5f;
+constexpr int kShadowShade = 12;
 
 // PlayStation's circle button: a ring on a round button.
 void Circle(float x, float y) {
-    Rounded(x, y, kKey, kKey / 2, 255);
-    Rounded(x, y, 17, 8.5f, 0);
-    Rounded(x, y, 12, 6, 255);
+    Rounded(x + kShadow, y + kShadow, kButton, kButton / 2, kShadowShade);
+    Rounded(x, y, kButton, kButton / 2, 255);
+    Rounded(x, y, 16, 8, 0);
+    Rounded(x, y, 11, 5.5f, 255);
 }
 
 // pressed: the game's own press look, measured in screenshots: a grey frame round the key and a dimmer key.
 void Key(const char* text, Shape shape, float x, float y, bool pressed = false) {
-    const float radius = shape == Shape::Button ? kKey / 2 : shape == Shape::Trigger ? 7.0f : 0;
-    if (pressed) Rounded(x, y, kKey + 12, radius ? radius + 6 : 0, 129);
-    Rounded(x, y, kKey, radius, pressed ? 228 : 255);
+    const bool key = shape == Shape::Key, trigger = shape == Shape::Trigger;
+    const float width = key ? kKey : trigger ? kPlateWidth : kButton, height = trigger ? kPlateHeight : width;
+    const float radius = shape == Shape::Button ? kButton / 2 : 0;
+    if (pressed) Plate(x, y, width + 12, height + 12, radius ? radius + 6 : 0, 129);
+    else if (!key) Plate(x + kShadow, y + kShadow, width, height, radius, kShadowShade);
+    Plate(x, y, width, height, radius, pressed ? 228 : 255);
+    const int size = key ? g_cfg.keySize : trigger ? 17 : 19;
     char letter[200];
     snprintf(letter, sizeof(letter), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$%s' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
-             g_cfg.keyFont, g_screen.Font(g_cfg.keySize), text);
-    Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + g_cfg.keyDrop, g_cfg.keySize, 0);
+             key ? g_cfg.keyFont : "title", g_screen.Font(size), text);
+    Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + (key ? g_cfg.keyDrop : 1.4f), size, 0);
 }
 void Key(int key, float x, float y, bool pressed = false) {
     const char letter[2] = {static_cast<char>(MapVirtualKeyA(key, MAPVK_VK_TO_CHAR) & 0x7F), 0};
@@ -507,7 +521,7 @@ int Holding() {
 
 // pressed: -1 or 1 shows that key pressed for a moment, as the game does with its own hints.
 void DrawAmount(int amount, bool pad, int pressed) {
-    const float more = g_cfg.lineRight - kKey / 2, less = more - kDistance;
+    const float width = pad ? kPlateWidth : kKey, more = g_cfg.lineRight - width / 2, less = more - (pad ? kPlateDistance : kDistance);
     if (pad) {
         Key(g_cfg.playStation ? "L2" : "LT", Shape::Trigger, less, g_cfg.lineY, pressed < 0);
         Key(g_cfg.playStation ? "R2" : "RT", Shape::Trigger, more, g_cfg.lineY, pressed > 0);
@@ -516,7 +530,7 @@ void DrawAmount(int amount, bool pad, int pressed) {
         Key(g_keyMore, more, g_cfg.lineY, pressed > 0);
     }
     const std::string text = cq::Format(Tr(cq::Msg::Amount), amount);
-    Text(text.c_str(), less - kKey / 2 - kGap, g_cfg.lineY);
+    Text(text.c_str(), less - width / 2 - kGap, g_cfg.lineY);
 }
 
 // Stands above the game's own hints, which take one or two rows.
@@ -535,7 +549,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.6.1, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
+    Log(GameTimer(), "Campfire Queue 0.6.2, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
@@ -556,11 +570,13 @@ void ScriptMain() {
     while (true) {
         scriptWait(0);
         const int now = GameTimer();
+        // The game's timer runs ten times slower in the crafting menu (measured 2026-12-21), so what the player waits for is real time.
+        const int real = static_cast<int>(GetTickCount64() & 0x3FFFFFFF);
         static int pressKey = 0;                     // the amount key last pressed, shown pressed until pressUntil
         static ULONGLONG pressUntil = 0;             // Windows time: the game's timer runs slow in the crafting menu
         int steps = g_steps.exchange(0);
         bool stop = g_stop.exchange(false), moved = g_moved.exchange(false);
-        auto say = [&](const char* text) { messages.Show(text, now, 4000); };
+        auto say = [&](const char* text) { messages.Show(text, real, 4000); };
 
         if (now >= nextCheck) {
             nextCheck = now + 500;
@@ -581,12 +597,12 @@ void ScriptMain() {
             presser.Release();
             amount = 1;
             fromMenu = false;
-            messages.Update(now);
+            messages.Update(real);
             continue;
         }
 
         const bool usingPad = Pad::InUse();
-        const cq::PadInput input = pad.Read(usingPad, now);
+        const cq::PadInput input = pad.Read(usingPad, real);
         steps += input.steps;
         stop |= input.stop;
         moved |= input.moved;
@@ -608,7 +624,7 @@ void ScriptMain() {
         if (phase == cq::Phase::Idle) { amount = 1; fromMenu = false; }
         if (phase == cq::Phase::Menu) {
             fromMenu = true;
-            if (moved) { waitUntil = now + 400; waitItem = limit.Item(); }
+            if (moved) { waitUntil = real + 400; waitItem = limit.Item(); }
             const int possible = limit.Read(now);
             most = possible < 0 ? cq::Queue::kMaxUnknown : (std::max)(possible, 1);
             if (!usingPad) {
@@ -622,7 +638,7 @@ void ScriptMain() {
             const int before = amount;
             int applied = 0;                                  // steps the player gave that reach the amount this frame
             held += steps;
-            if (now >= waitUntil || limit.Item() != waitItem) {
+            if (real >= waitUntil || limit.Item() != waitItem) {
                 waitUntil = 0;
                 if (held > 0 && amount >= most) say(Tr(cq::Msg::NoRoom));
                 applied = held;
@@ -668,13 +684,13 @@ void ScriptMain() {
         }
 
         if (phase == cq::Phase::Menu) {
-            const int holding = usingPad ? 0 : keys::Holding();
+            const int holding = usingPad ? input.holding : keys::Holding();
             keys::DrawAmount(amount, usingPad, holding ? holding : GetTickCount64() < pressUntil ? pressKey : 0);
         } else if (phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
                    (hints || (!hintsWork && now - queueStart >= g_cfg.stopDelay))) {      // together with the game's own hints
             keys::DrawStop(prompts.size() > 1 ? 2 : 1, usingPad);
         }
-        messages.Update(now);
+        messages.Update(real);
     }
 }
 

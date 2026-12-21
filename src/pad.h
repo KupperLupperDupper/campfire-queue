@@ -11,6 +11,7 @@ struct PadState {
 };
 struct PadInput {
     int steps = 0;
+    int holding = 0;            // the trigger held down now: -1 for LT, 1 for RT
     bool stop = false, moved = false;
 };
 
@@ -19,17 +20,19 @@ public:
     // Call with no state when no controller is in use.
     void Reset() { known_ = false; }
 
+    // now is real time in ms, not the game's: the game's timer runs ten times slower in the crafting menu.
     PadInput Update(const PadState& s, int now) {
         constexpr uint16_t kB = 0x2000, kSelect = 0x0001 | 0x0002 | 0x0100 | 0x0200;     // d-pad up and down, LB and RB
         const int side = s.rightTrigger > 100 ? 1 : s.leftTrigger > 100 ? -1 : 0;
         const bool tilted = s.stickY > 16000 || s.stickY < -16000;
         PadInput in;
+        in.holding = side;
         if (known_) {           // what was already held down when reading began is not a press
             const uint16_t pressed = s.buttons & static_cast<uint16_t>(~buttons_);
             in.stop = (pressed & kB) != 0;
             in.moved = (pressed & kSelect) != 0 || (tilted && !tilted_);
             if (side && side != side_) { in.steps = side; repeatAt_ = now + 400; }
-            else if (side && now >= repeatAt_) { in.steps = side; repeatAt_ = now + 80; }
+            else if (side && now >= repeatAt_) { in.steps = side; repeatAt_ = now + 50; }
         } else {
             repeatAt_ = now + 400;
         }
