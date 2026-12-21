@@ -1,8 +1,11 @@
 // Edge cases of the queue logic that are awkward to reach through the whole mod.
+#include "../src/lang.h"
 #include "../src/queue.h"
 #include "../src/pad.h"
 #include "../src/screen.h"
 #include <cstdio>
+#include <cstring>
+#include <string>
 using namespace cq;
 static int failures;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
@@ -70,6 +73,38 @@ int main() {
     CHECK(close(screen.X(960), 1720) && close(screen.X(1863), 2924));
     screen = {}; screen.width = 1920; screen.height = 1200;              // 16:10
     CHECK(close(screen.X(1863), 1863) && close(screen.Y(777), 897) && screen.Font(27) == 27);
+
+    // The keys of the amount line under the mouse, at 1920x1080 and at 2560x1440.
+    {
+        Screen hd;
+        CHECK(AmountKeyAt(hd, 1847.5f, 777, 1863, 777) == 1 && AmountKeyAt(hd, 1811.5f, 777, 1863, 777) == -1);
+        CHECK(AmountKeyAt(hd, 1863, 790, 1863, 777) == 1 && AmountKeyAt(hd, 1829.5f, 777, 1863, 777) == 0);   // edge of D; the gap between
+        CHECK(AmountKeyAt(hd, 1700, 777, 1863, 777) == 0 && AmountKeyAt(hd, 1847.5f, 830, 1863, 777) == 0);
+        Screen qhd; qhd.width = 2560; qhd.height = 1440;
+        CHECK(AmountKeyAt(qhd, qhd.X(1847.5f), qhd.Y(777), 1863, 777) == 1 && AmountKeyAt(qhd, 1847.5f, 777, 1863, 777) == 0);
+    }
+
+    // Every language has every text, valid UTF-8, and the same numbers as English.
+    auto utf8 = [](const char* s) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p;) {
+            const int n = *p < 0x80 ? 0 : (*p >> 5) == 6 ? 1 : (*p >> 4) == 14 ? 2 : (*p >> 3) == 30 ? 3 : -1;
+            if (n < 0) return false;
+            ++p;
+            for (int i = 0; i < n; ++i, ++p) if ((*p >> 6) != 2) return false;
+        }
+        return true;
+    };
+    for (int l = 0; l < kLanguages; ++l) {
+        for (int m = 0; m < kMsgs; ++m) {
+            const char* text = Tr(l, static_cast<Msg>(m));
+            const bool one = strstr(text, "{1}") != nullptr, two = strstr(text, "{2}") != nullptr;
+            const bool wantOne = m == static_cast<int>(Msg::Amount) || m == static_cast<int>(Msg::Crafting), wantTwo = m == static_cast<int>(Msg::Crafting);
+            if (!*text || !utf8(text) || one != wantOne || two != wantTwo || strlen(text) > 120) { printf("FAIL language %s text %d\n", LanguageCode(l), m); ++failures; }
+        }
+        CHECK(LanguageFromCode(LanguageCode(l)) == l);
+    }
+    CHECK(LanguageFromCode("auto") == -1 && LanguageFromCode("RU") == 7 && Tr(99, Msg::Done) == std::string("Done"));
+    CHECK(Format("Crafting {1} of {2}", 2, 3) == "Crafting 2 of 3" && Format("{2}/{1}", 1, 12) == "12/1" && Format("{3}", 1) == "{3}");
 
     printf(failures ? "queue test: %d FAILED\n" : "queue test: all passed\n", failures);
     return failures != 0;

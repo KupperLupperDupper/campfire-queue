@@ -14,6 +14,7 @@ static FakeResult Run(const char* name, const FakeScenario& s, int made, const c
     WritePrivateProfileStringA("General", "text_style", s.textStyle, ini);
     WritePrivateProfileStringA("General", "pad_buttons", s.playStation ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "fast_craft", s.fast ? "1" : "0", ini);
+    WritePrivateProfileStringA("General", "language", s.iniLanguage, ini);
     WritePrivateProfileStringA("General", "key_fallback", "0", ini);   // the test must never send real keys
     char asi[MAX_PATH];
     GetFullPathNameA("CampfireQueue.asi", MAX_PATH, asi, nullptr);
@@ -66,6 +67,29 @@ int main() {
     if (r.presses) ++failures;
     s = {}; s.badTable = true; r = Run("unexpected prompt table", s, 1, "");
     if (r.presses) ++failures;
+    // Left clicks on the A and D keys count as the keys; clicks beside them, and clicks with a controller in use, do nothing.
+    s = {}; s.more = 0; s.clicksMore = 3; r = Run("three clicks on D", s, 4, "Done");
+    if (strcmp(r.line, "Amount: 4")) { printf("FAIL line %s\n", r.line); ++failures; }
+    if (!r.pressed) { printf("FAIL the clicked key is never shown pressed\n"); ++failures; }
+    if (r.sounds != 3) { printf("FAIL %d sounds for three clicks\n", r.sounds); ++failures; }
+    s = {}; s.clicksLess = 2; r = Run("keys to 5, two clicks on A", s, 3, "Done");
+    s = {}; s.more = 0; s.clicksOff = 4; r = Run("clicks beside the keys", s, 1, "");
+    if (r.presses || r.pressed || r.sounds) ++failures;
+    s = {}; s.more = 0; s.clicksMore = 3; s.count = "2"; r = Run("clicks stop at the room", s, 2, "Done");
+    if (r.sounds != 1) { printf("FAIL %d sounds; only the click that moved the amount should sound\n", r.sounds); ++failures; }
+    s = {}; s.pad = true; s.more = 0; s.clicksMore = 3; r = Run("clicks with a controller in use", s, 1, "");
+    if (r.presses) ++failures;
+    // The texts follow the game's language, and language= in the ini wins over it.
+    s = {}; s.language = 2; s.stopWord = "Stopp"; s.amountWord = "Menge"; s.stopAt = 25000;
+    r = Run("German", s, 2, "Stopp nach diesem");
+    if (strcmp(r.line, "Menge: 5") || !r.stops) { printf("FAIL German line %s\n", r.line); ++failures; }
+    s = {}; s.language = 10; s.stopWord = "中止"; s.amountWord = "数量"; s.stopAt = 25000;
+    r = Run("Japanese", s, 2, "これで中止します");
+    if (strcmp(r.line, "数量: 5") || !r.stops) { printf("FAIL Japanese line %s\n", r.line); ++failures; }
+    s = {}; s.language = 12; s.stopWord = "停止"; s.amountWord = "数量"; s.materials = 3; Run("Simplified Chinese", s, 3, "已停止：材料不足或背包已满");
+    s = {}; s.language = 7; s.iniLanguage = "en"; Run("language=en on a Russian game", s, 5, "Done");
+    s = {}; s.iniLanguage = "ru"; s.stopWord = "Стоп"; s.amountWord = "Количество"; r = Run("language=ru on an English game", s, 5, "Готово");
+    if (strcmp(r.line, "Количество: 5")) { printf("FAIL Russian line %s\n", r.line); ++failures; }
     s = {}; r = Run("wrong game version", s, 1, "", true);
     if (r.presses) ++failures;
     printf(failures ? "%d FAILED\n" : "mod test: all passed\n", failures);

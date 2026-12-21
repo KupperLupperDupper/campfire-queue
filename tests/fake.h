@@ -16,5 +16,10 @@ struct FakeScenario {
     bool hintsUnknown = false;   // the game never says its hints are active
     const char* count = "99";    // what the menu says there are materials and room for
     bool ignoreControls = false, badTable = false;
+    int clicksMore = 0, clicksLess = 0, clicksOff = 0;     // left clicks on D, on A, and beside them, in the recipe menu
+    int language = 0;            // what the game says its language is
+    const char* iniLanguage = "auto";
+    const char* stopWord = "Stop";        // the line while crafting, in that language
+    const char* amountWord = "Amount";    // how the line in the menu starts
 };
-struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops; char text[96], line[32]; };
+struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops, pressed, sounds; char text[256], line[96]; };

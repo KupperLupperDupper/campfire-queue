@@ -22,7 +22,7 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw 'The C++ build tools were not found.' }
 
-$flags = '/nologo /std:c++20 /O2 /W4 /WX /EHsc /MT'
+$flags = '/nologo /std:c++20 /utf-8 /O2 /W4 /WX /EHsc /MT'
 $script = @"
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul || exit /b 1

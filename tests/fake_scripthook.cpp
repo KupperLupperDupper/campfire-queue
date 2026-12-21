@@ -23,6 +23,8 @@ KeyboardHandler keyboard;
 FakeScenario sc;
 FakeResult res;
 int now, since, handles, loopPressed, heldMs;
+float cursorX = 0.5f, cursorY = 0.5f;
+bool clickNow;                          // the cursor button went down this frame
 State state;
 std::vector<UINT64> args;
 UINT64 hash, result;
@@ -129,6 +131,16 @@ API PUINT64 nativeCall() {
         break;
     }
     case 0xA571D46727E2B718: result = !sc.pad; break;
+    case 0x580417101DDB492F: result = static_cast<UINT32>(args[1]) == 0x9D2AEA88u && clickNow; break;   // IS_CONTROL_JUST_PRESSED
+    case 0x91AEF906BCA88877: result = 0; break;                                                         // IS_DISABLED_CONTROL_JUST_PRESSED
+    case 0x11E65974A982637C: {                                                                          // GET_DISABLED_CONTROL_NORMAL
+        const float v = static_cast<UINT32>(args[1]) == 0xD6C4ECDCu ? cursorX : static_cast<UINT32>(args[1]) == 0xE4130778u ? cursorY : 0;
+        memcpy(&result, &v, sizeof(v));
+        break;
+    }
+    case 0xCE5D0FFE83939AF1: ++res.sounds; break;                                                     // _PLAY_SOUND_FRONTEND_WITH_SOUND_ID
+    case 0x84848E1C0FC67DBB: result = 1; break;                                                       // _HAS_SOUND_ID_FINISHED
+    case 0xDB917DA5C6835FCC: result = static_cast<UINT64>(sc.language); break;
     case 0x0C827D175F1292F2: result = 600; break;
     case 0x9B535990B01B62DE: result = args[0] != 600 ? 0 : sc.lateFocus && now - since < 700 ? 9000 : 9001; break;
     case 0x1E7130793AAAAB8D: result = args[0] >= 700 && args[0] < 703; break;
@@ -136,10 +148,10 @@ API PUINT64 nativeCall() {
     case 0xB86F7CC2DC67AC60: reinterpret_cast<UINT64*>(args[1])[1] = args[0] - 40 + 9000; result = 1; break;
     case 0x6323AD277C4A2AFB: result = args[0] == 701 ? reinterpret_cast<UINT64>(sc.count) : reinterpret_cast<UINT64>("1"); break;
     case 0x546E342E01DE71CF: result = !sc.hintsUnknown && HintsShow(); break;
-    case 0x405224591DF02025: ++res.boxes; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
+    case 0x405224591DF02025: ++res.boxes; if (args[4] == 129) ++res.pressed; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
     case 0xFA925AC00EB830B9: {
         // Like the game, hand out a copy: the caller's buffer may be gone when the text is used.
-        static char copies[16][256];
+        static char copies[16][1024];
         static int at;
         at = (at + 1) % 16;
         strncpy_s(copies[at], reinterpret_cast<const char*>(args[2]), _TRUNCATE);
@@ -155,8 +167,8 @@ API PUINT64 nativeCall() {
         const size_t from = styled.find("~s~") + 3;
         const std::string text = styled.substr(from, styled.find("</FONT>") - from);
         if (styled.find("$body") != std::string::npos) strncpy_s(res.text, text.c_str(), _TRUNCATE);
-        else if (styled.find("$title") != std::string::npos && text.find("Amount") == 0) strncpy_s(res.line, text.c_str(), _TRUNCATE);
-        else if (text == "Stop") { ++res.stops; if (!sc.hintsUnknown && !HintsShow()) ++res.stray; }
+        else if (styled.find("$title") != std::string::npos && text.find(sc.amountWord) == 0) strncpy_s(res.line, text.c_str(), _TRUNCATE);
+        else if (text == sc.stopWord) { ++res.stops; if (!sc.hintsUnknown && !HintsShow()) ++res.stray; }
         else if (sc.pad && (sc.playStation ? text == "L2" || text == "R2" : text == "LT" || text == "RT" || text == "B")) ++res.padKeys;
         else if (sc.pad || (text != "A" && text != "D" && text != "F")) ++res.stray;
         break;
@@ -171,6 +183,13 @@ API void scriptWait(DWORD) {
     now += 16;
     if (state == Menu && now - since > (sc.lateFocus ? 550 : 800) && !res.made)
         for (; sc.more; sc.more += sc.more > 0 ? -1 : 1) Key(sc.more > 0 ? 'D' : 'A');
+    // Clicks in the menu, one every third frame after the keys: on D and A of the amount line (1920x1080), and beside them.
+    clickNow = false;
+    if (state == Menu && now - since > 900 && !res.made && (now / 16) % 3 == 0) {
+        if (sc.clicksMore) { --sc.clicksMore; clickNow = true; cursorX = 1847.5f / 1920; cursorY = 777.0f / 1080; }
+        else if (sc.clicksLess) { --sc.clicksLess; clickNow = true; cursorX = 1811.5f / 1920; cursorY = 777.0f / 1080; }
+        else if (sc.clicksOff) { --sc.clicksOff; clickNow = true; cursorX = sc.clicksOff % 2 ? 1700.0f / 1920 : 1847.5f / 1920; cursorY = sc.clicksOff % 2 ? 777.0f / 1080 : 830.0f / 1080; }
+    }
     if (sc.changeAt && now >= sc.changeAt) { sc.changeAt = 0; Key('D'); }
     if (sc.lateFocus && state == Menu && now - since > 500 && now - since <= 516) Key(VK_DOWN);
     if (sc.stopAt && now >= sc.stopAt) { sc.stopAt = 0; Key('F'); }

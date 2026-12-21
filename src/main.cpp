@@ -1,5 +1,6 @@
 // Campfire Queue: repeats the game's own crafting a chosen number of times.
 // It reads the game's prompt table and presses prompts. It never hooks code, writes globals or touches the inventory.
+#include "lang.h"
 #include "pad.h"
 #include "queue.h"
 #include "screen.h"
@@ -45,8 +46,11 @@ struct Config {
     char keyFont[32] = "gamername";
     int keyStow = 'R', keyAgain = VK_RETURN;
     bool fastCraft = true, playStation = false;      // which controller buttons the lines show
+    int language = -1;               // -1 follows the game; else a language number, from language= in the ini
 } g_cfg;
 cq::Screen g_screen;
+HWND g_window;                       // the game's window, for the mouse
+int g_lang = 0;                      // the language the texts are shown in
 
 FILE* g_log;
 void Log(int now, const char* format, ...) {
@@ -90,6 +94,9 @@ void LoadLooks() {
     g_cfg.keyDrop = static_cast<float>(Int("key_drop", 1));
     g_cfg.textSize = std::clamp(Int("text_size", 27), 8, 40);
     g_cfg.textDrop = static_cast<float>(Int("text_drop", 2));
+    char code[16];
+    GetPrivateProfileStringA("General", "language", "auto", code, sizeof(code), (g_base + ".ini").c_str());
+    g_cfg.language = cq::LanguageFromCode(code);
     GetPrivateProfileStringA("General", "key_font", "gamername", g_cfg.keyFont, sizeof(g_cfg.keyFont), (g_base + ".ini").c_str());
 }
 
@@ -116,6 +123,20 @@ bool PromptValid(int prompt) { return Invoke<int>(0x347469FBDD1589A9, prompt) !=
 bool PromptFillsItself(int prompt) { return Invoke<int>(0x8010BEBD0D5ED5BC, prompt) != 0; }
 void SetControl(UINT32 control) { Invoke<int>(0xE8A25867FBA3B05E, 0, control, 1.0f); }
 
+// The game's language, unless the ini names one.
+int Language() {
+    if (g_cfg.language >= 0) return g_cfg.language;
+    const int game = Invoke<int>(0xDB917DA5C6835FCC);                         // GET_CURRENT_LANGUAGE
+    return game >= 0 && game < cq::kLanguages ? game : 0;
+}
+const char* Tr(cq::Msg msg) { return cq::Tr(g_lang, msg); }
+
+// The message for how a queue ended, in the same order as cq::Stop.
+const char* StopText(cq::Stop stop) {
+    const int s = static_cast<int>(stop);
+    return s <= 0 ? "" : Tr(static_cast<cq::Msg>(static_cast<int>(cq::Msg::Done) + s - 1));
+}
+
 const char* Literal(const char* text) { return Invoke<const char*>(0xFA925AC00EB830B9, 10, "LITERAL_STRING", text); }
 
 // Shows short messages at the bottom. Style 2 draws them the way the game's objective message looks. Style 1 hands them to the
@@ -136,7 +157,7 @@ public:
     void Update(int now) const {
         if (g_cfg.textStyle != 2 || now >= until_) return;
         const int alpha = (std::min)(255, (until_ - now) * 255 / 400);          // fades out at the end
-        char styled[256];
+        char styled[640];
         snprintf(styled, sizeof(styled), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$body' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
                  g_screen.Font(g_cfg.messageSize), text_);
         for (int shadow = 2; shadow >= 0; shadow -= 2) {
@@ -148,7 +169,7 @@ public:
     }
 
 private:
-    char text_[96] = "";
+    char text_[256] = "";
     int until_ = 0;
 };
 
@@ -182,15 +203,18 @@ std::vector<cq::Prompt> ReadPrompts() {
 
 // The size of the game's picture, from its window. Kept as it was while the game is minimized.
 void ReadScreen(int now) {
-    RECT best{};
+    struct Found { RECT rect; HWND window; } found{};
     EnumWindows([](HWND window, LPARAM result) -> BOOL {
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
-        RECT r{}, &most = *reinterpret_cast<RECT*>(result);
-        if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetClientRect(window, &r) && r.right * r.bottom > most.right * most.bottom) most = r;
+        RECT r{};
+        Found& most = *reinterpret_cast<Found*>(result);
+        if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetClientRect(window, &r) && r.right * r.bottom > most.rect.right * most.rect.bottom) most = {r, window};
         return TRUE;
-    }, reinterpret_cast<LPARAM>(&best));
+    }, reinterpret_cast<LPARAM>(&found));
+    const RECT best = found.rect;
     if (best.right < 320 || best.bottom < 200) return;
+    g_window = found.window;
     const float width = static_cast<float>(best.right), height = static_cast<float>(best.bottom);
     if (width == g_screen.width && height == g_screen.height) return;
     g_screen.width = width;
@@ -349,7 +373,7 @@ private:
 // Lines in the style of the game's key hints: "Amount: 5 [A][D]" in the menu and "Stop [F]" while crafting. They are drawn by
 // hand: the game hides a real prompt on A and D in the crafting menu. The keys are read from the keyboard.
 namespace keys {
-constexpr float kKey = 31, kDistance = 36, kGap = 10, kRow = 48.6f;     // measured in a 1920x1080 screenshot
+constexpr float kKey = cq::kKeySize, kDistance = cq::kKeyDistance, kGap = 10, kRow = 48.6f;     // measured in a 1920x1080 screenshot
 enum class Shape { Key, Trigger, Button };                              // square, rounded, round
 
 // All places are in 1920x1080 pixels; g_screen turns them into the current resolution. Text sizes are real pixels.
@@ -380,22 +404,24 @@ void Circle(float x, float y) {
     Rounded(x, y, 12, 6, 255);
 }
 
-void Key(const char* text, Shape shape, float x, float y) {
+// pressed: the game's own press look, measured in screenshots: a grey frame round the key and a dimmer key.
+void Key(const char* text, Shape shape, float x, float y, bool pressed = false) {
     const float radius = shape == Shape::Button ? kKey / 2 : shape == Shape::Trigger ? 7.0f : 0;
-    Rounded(x, y, kKey, radius, 255);
+    if (pressed) Rounded(x, y, kKey + 12, radius ? radius + 6 : 0, 129);
+    Rounded(x, y, kKey, radius, pressed ? 228 : 255);
     char letter[200];
     snprintf(letter, sizeof(letter), "<TEXTFORMAT RIGHTMARGIN='0'><P ALIGN='Center'><FONT FACE='$%s' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
              g_cfg.keyFont, g_screen.Font(g_cfg.keySize), text);
     Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + g_cfg.keyDrop, g_cfg.keySize, 0);
 }
-void Key(int key, float x, float y) {
+void Key(int key, float x, float y, bool pressed = false) {
     const char letter[2] = {static_cast<char>(MapVirtualKeyA(key, MAPVK_VK_TO_CHAR) & 0x7F), 0};
-    Key(letter, Shape::Key, x, y);
+    Key(letter, Shape::Key, x, y, pressed);
 }
 
 // The text ends at the given place, with the shadow the game's own hints have.
 void Text(const char* text, float right, float y) {
-    char styled[200];
+    char styled[512];
     for (int shadow = 2; shadow >= 0; shadow -= 2) {
         const float margin = g_screen.width - g_screen.X(right + static_cast<float>(shadow));
         snprintf(styled, sizeof(styled), "<TEXTFORMAT RIGHTMARGIN='%d'><P ALIGN='Right'><FONT FACE='$title' SIZE='%d'>~s~%s</FONT></P><TEXTFORMAT>",
@@ -404,18 +430,93 @@ void Text(const char* text, float right, float y) {
     }
 }
 
-void DrawAmount(int amount, bool pad) {
+// A left click on the A or D key of the amount line: -1, +1, or 0. The game shows its own cursor in the crafting menu, but its
+// click control does not reach the mod (seen 2026-12-21), so the button and the place are read from Windows, in the game's window.
+// The game's own cursor controls are a second way in.
+int Clicked(int now) {
+    constexpr UINT32 kCursorX = 0xD6C4ECDC, kCursorY = 0xE4130778, kCursorAccept = 0x9D2AEA88;
+    static bool wasDown = false;
+    static ULONGLONG lastPress = 0;
+    const int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;      // the primary button
+    const SHORT state = GameInFront() ? GetAsyncKeyState(button) : 0;
+    const ULONGLONG real = GetTickCount64();
+    // Bit 0 catches a click that went down and up between two frames. One click was seen counted twice, a frame apart, so a
+    // new press within 80 ms of the last one is left out; no hand clicks that fast.
+    const bool windows = (state & 0x8001) && !wasDown && real - lastPress > 80;
+    if (windows) lastPress = real;
+    wasDown = (state & 0x8000) != 0;
+    float x = 0, y = 0;
+    POINT p{};
+    if (windows && g_window && GetCursorPos(&p) && ScreenToClient(g_window, &p)) {
+        x = static_cast<float>(p.x);
+        y = static_cast<float>(p.y);
+    } else if (Invoke<int>(0x580417101DDB492F, 0, kCursorAccept) || Invoke<int>(0x91AEF906BCA88877, 0, kCursorAccept)) {   // IS_(DISABLED_)CONTROL_JUST_PRESSED
+        x = Invoke<float>(0x11E65974A982637C, 0, kCursorX) * g_screen.width;            // GET_DISABLED_CONTROL_NORMAL
+        y = Invoke<float>(0x11E65974A982637C, 0, kCursorY) * g_screen.height;
+    } else {
+        return 0;
+    }
+    const int key = cq::AmountKeyAt(g_screen, x, y, g_cfg.lineRight, g_cfg.lineY);
+    Log(now, "click at %.0f, %.0f (%s, %llu ms): %d", x, y, windows ? "windows" : "game", real % 100000, key);
+    return key;
+}
+
+// Plays menu sounds the way the crafting script does: each with its own sound id, so quick clicks overlap instead of
+// cutting each other off. Ids are given back when their sound has ended; the oldest is stopped if all are in use.
+class Sounds {
+public:
+    void Play(const char* name) {
+        Update();
+        if (count_ == kMost) { Invoke<void>(0x3210BCB36AF7621B, ids_[0]); Free(0); }                  // _STOP_SOUND_WITH_ID
+        const int id = Invoke<int>(0x430386FE9BF80B45);                                                  // GET_SOUND_ID
+        if (id == -1) return;
+        Invoke<void>(0xCE5D0FFE83939AF1, id, name, "SSCRFT_Sounds", true);                              // _PLAY_SOUND_FRONTEND_WITH_SOUND_ID
+        ids_[count_++] = id;
+    }
+    void Update() {
+        for (int i = count_ - 1; i >= 0; --i)
+            if (Invoke<int>(0x84848E1C0FC67DBB, ids_[i])) Free(i);                                     // _HAS_SOUND_ID_FINISHED
+    }
+private:
+    static constexpr int kMost = 8;
+    void Free(int i) {
+        Invoke<void>(0x353FC880830B88FA, ids_[i]);                                                     // RELEASE_SOUND_ID
+        for (int j = i + 1; j < count_; ++j) ids_[j - 1] = ids_[j];
+        --count_;
+    }
+    int ids_[kMost] = {}, count_ = 0;
+};
+
+// The key of the amount line under the game's cursor (-1, 1 or 0), read from Windows like the clicks.
+int Hovered() {
+    POINT p{};
+    if (!g_window || !GameInFront() || !GetCursorPos(&p) || !ScreenToClient(g_window, &p)) return 0;
+    return cq::AmountKeyAt(g_screen, static_cast<float>(p.x), static_cast<float>(p.y), g_cfg.lineRight, g_cfg.lineY);
+}
+
+// The amount key held down now: the mouse button on A or D, or the key itself. The game shows its own hints pressed for as
+// long as they are held (measured in a 60 FPS recording, 2026-12-21).
+int Holding() {
+    if (!GameInFront()) return 0;
+    const int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+    if (GetAsyncKeyState(button) & 0x8000) { if (const int key = Hovered()) return key; }
+    if (GetAsyncKeyState(g_keyMore) & 0x8000) return 1;
+    if (GetAsyncKeyState(g_keyLess) & 0x8000) return -1;
+    return 0;
+}
+
+// pressed: -1 or 1 shows that key pressed for a moment, as the game does with its own hints.
+void DrawAmount(int amount, bool pad, int pressed) {
     const float more = g_cfg.lineRight - kKey / 2, less = more - kDistance;
     if (pad) {
-        Key(g_cfg.playStation ? "L2" : "LT", Shape::Trigger, less, g_cfg.lineY);
-        Key(g_cfg.playStation ? "R2" : "RT", Shape::Trigger, more, g_cfg.lineY);
+        Key(g_cfg.playStation ? "L2" : "LT", Shape::Trigger, less, g_cfg.lineY, pressed < 0);
+        Key(g_cfg.playStation ? "R2" : "RT", Shape::Trigger, more, g_cfg.lineY, pressed > 0);
     } else {
-        Key(g_keyLess, less, g_cfg.lineY);
-        Key(g_keyMore, more, g_cfg.lineY);
+        Key(g_keyLess, less, g_cfg.lineY, pressed < 0);
+        Key(g_keyMore, more, g_cfg.lineY, pressed > 0);
     }
-    char text[32];
-    snprintf(text, sizeof(text), "Amount: %d", amount);
-    Text(text, less - kKey / 2 - kGap, g_cfg.lineY);
+    const std::string text = cq::Format(Tr(cq::Msg::Amount), amount);
+    Text(text.c_str(), less - kKey / 2 - kGap, g_cfg.lineY);
 }
 
 // Stands above the game's own hints, which take one or two rows.
@@ -424,7 +525,7 @@ void DrawStop(int rows, bool pad) {
     if (pad && g_cfg.playStation) Circle(x, y);
     else if (pad) Key("B", Shape::Button, x, y);
     else Key(g_keyStop, x, y);
-    Text("Stop", x - kKey / 2 - kGap, y);
+    Text(Tr(cq::Msg::Stop), x - kKey / 2 - kGap, y);
 }
 
 }  // namespace keys
@@ -434,7 +535,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.5.1, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
+    Log(GameTimer(), "Campfire Queue 0.6.0, game %s, amount keys %d and %d", version.c_str(), g_keyLess, g_keyMore);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
@@ -446,14 +547,17 @@ void ScriptMain() {
     Messages messages;
     RecipeLimit limit;
     Pad pad;
+    keys::Sounds sounds;
     cq::Phase last = cq::Phase::None;
-    bool nearFire = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false;
+    bool nearFire = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false, languageLogged = false;
     int held = 0, waitUntil = 0, waitItem = 0;      // presses right after a move wait for the game to select the new recipe
     int queueStart = 0, nextCheck = 0, amount = 1, most = cq::Queue::kMax;
 
     while (true) {
         scriptWait(0);
         const int now = GameTimer();
+        static int pressKey = 0;                     // the amount key last pressed, shown pressed until pressUntil
+        static ULONGLONG pressUntil = 0;             // Windows time: the game's timer runs slow in the crafting menu
         int steps = g_steps.exchange(0);
         bool stop = g_stop.exchange(false), moved = g_moved.exchange(false);
         auto say = [&](const char* text) { messages.Show(text, now, 4000); };
@@ -461,6 +565,9 @@ void ScriptMain() {
         if (now >= nextCheck) {
             nextCheck = now + 500;
             if (last == cq::Phase::Menu || queue.Active()) { LoadLooks(); ReadScreen(now); }
+            const int language = Language();
+            if (language != g_lang || !languageLogged) { Log(now, "language %s", cq::LanguageCode(language)); languageLogged = true; }
+            g_lang = language;
             nearFire = ScriptRuns(kPlayerCamp) || ScriptRuns(kInteractiveCampfire);
             if (nearFire && !tableOk) {
                 int header;
@@ -504,14 +611,26 @@ void ScriptMain() {
             if (moved) { waitUntil = now + 400; waitItem = limit.Item(); }
             const int possible = limit.Read(now);
             most = possible < 0 ? cq::Queue::kMax : std::clamp(possible, 1, cq::Queue::kMax);
+            if (!usingPad) {
+                steps += keys::Clicked(now);                     // a click on A or D counts as the key
+                if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);   // SET_MOUSE_CURSOR_STYLE: the pointing hand, as on the game's hints
+            }
+            if (steps) {
+                pressKey = steps > 0 ? 1 : -1;
+                pressUntil = GetTickCount64() + 50;      // a quick tap still shows; short, so fast clicks pulse like the game's hints
+            }
+            const int before = amount;
+            int applied = 0;                                  // steps the player gave that reach the amount this frame
             held += steps;
             if (now >= waitUntil || limit.Item() != waitItem) {
                 waitUntil = 0;
-                if (held > 0 && amount >= most) say("No materials or satchel room for more");
+                if (held > 0 && amount >= most) say(Tr(cq::Msg::NoRoom));
+                applied = held;
                 amount += held;
                 held = 0;
             }
             amount = std::clamp(amount, 1, most);
+            if (applied && amount != before) sounds.Play(amount > before ? "Nav_Right" : "Nav_Left");   // the recipe arrows' sound, only when the amount moves
         } else {
             held = waitUntil = 0;
         }
@@ -540,18 +659,17 @@ void ScriptMain() {
         const cq::Action action = queue.Tick(phase, now);
         presser.Update(action, queue.PressingMs(now), now);
         if (queue.Active() && queue.Current() != before) {
-            char text[48];
-            snprintf(text, sizeof(text), "Crafting %d of %d", queue.Current(), queue.Target());
-            Log(now, "%s", text);
-            say(text);
+            Log(now, "crafting %d of %d", queue.Current(), queue.Target());
+            say(cq::Format(Tr(cq::Msg::Crafting), queue.Current(), queue.Target()).c_str());
         }
         if (wasActive && !queue.Active()) {
             Log(now, "%s (%d of %d)", cq::Text(queue.LastStop()), queue.Current(), queue.Target());
-            say(cq::Text(queue.LastStop()));
+            say(StopText(queue.LastStop()));
         }
 
         if (phase == cq::Phase::Menu) {
-            keys::DrawAmount(amount, usingPad);
+            const int holding = usingPad ? 0 : keys::Holding();
+            keys::DrawAmount(amount, usingPad, holding ? holding : GetTickCount64() < pressUntil ? pressKey : 0);
         } else if (phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
                    (hints || (!hintsWork && now - queueStart >= g_cfg.stopDelay))) {      // together with the game's own hints
             keys::DrawStop(prompts.size() > 1 ? 2 : 1, usingPad);
