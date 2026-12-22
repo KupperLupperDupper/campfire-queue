@@ -5,8 +5,32 @@
 #include <string>
 #include "fake.h"
 
+#pragma comment(lib, "user32.lib")
+
 extern "C" __declspec(dllimport) void FakeRun(const FakeScenario*, FakeResult*);
 static int failures;
+
+// The mod asks Windows whether Shift is held. The test answers in its place, through the mod's import table.
+static bool g_shift;
+static SHORT WINAPI FakeKeyState(int key) { return key == VK_SHIFT ? static_cast<SHORT>(g_shift ? 0x8000 : 0) : GetAsyncKeyState(key); }
+static bool FakeShift(HMODULE mod, bool held) {
+    g_shift = held;
+    auto* base = reinterpret_cast<BYTE*>(mod);
+    const auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    auto* import = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+    const auto real = reinterpret_cast<ULONGLONG>(GetProcAddress(GetModuleHandleA("user32.dll"), "GetAsyncKeyState"));
+    for (; import->Name; ++import)
+        for (auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + import->FirstThunk); thunk->u1.Function; ++thunk) {
+            DWORD old;
+            if (thunk->u1.Function != real || !VirtualProtect(thunk, sizeof(*thunk), PAGE_READWRITE, &old)) continue;
+            thunk->u1.Function = reinterpret_cast<ULONGLONG>(&FakeKeyState);
+            VirtualProtect(thunk, sizeof(*thunk), old, &old);
+            return true;
+        }
+    printf("FAIL the mod does not ask for Shift\n");
+    ++failures;
+    return false;
+}
 
 static FakeResult Run(const char* name, const FakeScenario& s, int made, const char* text, bool version = false) {
     char ini[MAX_PATH];
@@ -16,6 +40,7 @@ static FakeResult Run(const char* name, const FakeScenario& s, int made, const c
     WritePrivateProfileStringA("General", "pad_buttons", s.playStation ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "less_key", std::to_string(s.keyLess).c_str(), ini);
     WritePrivateProfileStringA("General", "more_key", std::to_string(s.keyMore).c_str(), ini);
+    WritePrivateProfileStringA("General", "shift_step", s.shiftStep, ini);
     WritePrivateProfileStringA("General", "pad_less", s.padLess, ini);
     WritePrivateProfileStringA("General", "pad_more", s.padMore, ini);
     WritePrivateProfileStringA("General", "pad_stop", s.padStop, ini);
@@ -26,7 +51,8 @@ static FakeResult Run(const char* name, const FakeScenario& s, int made, const c
     GetFullPathNameA("CampfireQueue.asi", MAX_PATH, asi, nullptr);
     HMODULE mod = LoadLibraryA(asi);
     FakeResult r{};
-    if (mod) { FakeRun(&s, &r); FreeLibrary(mod); }
+    if (mod && FakeShift(mod, s.shift)) { FakeRun(&s, &r); }
+    if (mod) FreeLibrary(mod);
     const bool ok = mod && r.made == made && r.stray == 0 && r.posts <= made + 5 && strcmp(r.text, text) == 0;
     printf("%s %-34s made %d/%d, presses %d, stray %d, \"%s\", line \"%s\"\n", ok ? "ok  " : "FAIL", name, r.made, made, r.presses, r.stray, r.text, r.line);
     if (!ok) ++failures;
@@ -54,6 +80,11 @@ int main() {
     if (!r.padKeys || !r.rings || r.amountIcons) { printf("FAIL drawn PlayStation buttons\n"); ++failures; }
     s = {}; s.keyLess = VK_SUBTRACT; s.keyMore = VK_ADD; s.nameLess = "Num -"; s.nameMore = "Num +"; Run("numpad keys", s, 5, "Done");
     s = {}; s.keyLess = VK_SPACE; s.keyMore = 999; s.nameLess = "Space"; Run("space, and a number that is no key", s, 5, "Done");
+    s = {}; s.shift = true; s.more = 1; Run("one press with Shift", s, 11, "Done");
+    s = {}; s.shift = true; s.more = -1; Run("Shift never goes below 1", s, 1, "");
+    s = {}; s.shift = true; s.more = 2; s.count = "15"; Run("Shift stops at the room", s, 15, "Done");
+    s = {}; s.shift = true; s.shiftStep = "5"; s.more = 2; s.lateFocus = true; Run("shift_step=5, right after a move", s, 11, "Done");
+    s = {}; s.shift = true; s.keyLess = VK_SHIFT; s.nameLess = "Shift"; Run("Shift as an amount key does not jump", s, 5, "Done");
     s = {}; s.more = 9; Run("food, 10", s, 10, "Done");
     s = {}; s.materials = 3; Run("food, only 3 materials", s, 3, "Stopped: no materials or satchel full");
     s = {}; s.recipe = FakeBait; Run("recipe without stow", s, 5, "Done");

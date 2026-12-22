@@ -15,6 +15,8 @@ struct FakeScenario {
     int keyLess = 'A', keyMore = 'D';     // the ini's keys, and what the line shows for them
     const char *nameLess = "A", *nameMore = "D";
     bool noIcons = false;        // the game's icon dictionary does not load
+    bool shift = false;          // Shift is held while D is pressed
+    const char* shiftStep = "10";
     bool fast = false;           // the mod holds "craft faster"
     const char* textStyle = "2";
     bool lateFocus = false;      // another recipe is selected, and the game takes a moment to notice

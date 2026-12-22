@@ -14,6 +14,10 @@ KEYBOARD AND MOUSE: less_key, more_key and stop_key
                                                             game's menus use them for back and forward
   Stop                      stop_key=70     (F)
 
+  BIGGER STEPS: hold Shift and press the same key, and the amount changes by 10.
+  Set shift_step to another number, such as 100, for bigger steps. It also works with
+  the mouse, but not with a controller.
+
   Other keys: find the number here and write it as a decimal number (0x6B is 107):
   https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes
   The line shows the name of any key you choose; a key without a name shows its number.

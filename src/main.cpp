@@ -30,7 +30,7 @@ constexpr UINT32 kPlayerCamp = 954940763u, kInteractiveCampfire = 2790161247u;
 
 HMODULE g_module;
 std::string g_base;                  // path without extension, next to the .asi
-std::atomic<int> g_steps{0};         // presses of the amount keys since the last frame: up minus down
+std::atomic<int> g_steps{0};         // how far the amount keys went since the last frame: up minus down
 std::atomic<bool> g_stop{false}, g_moved{false};     // the stop key, and a key that selects another recipe
 int g_keyLess = 'A', g_keyMore = 'D', g_keyStop = 'F';
 
@@ -48,6 +48,7 @@ struct Config {
     int keyStow = 'R', keyAgain = VK_RETURN;
     bool fastCraft = true, playStation = false;      // which controller buttons the lines show
     cq::PadChoice pad;               // the controller buttons that change the amount and stop
+    int shiftStep = 10;              // how far an amount key goes with Shift held
     int language = -1;               // -1 follows the game; else a language number, from language= in the ini
 } g_cfg;
 cq::Screen g_screen;
@@ -66,6 +67,13 @@ void Log(int now, const char* format, ...) {
     fflush(g_log);
 }
 
+// How far one press of an amount key goes: one, or shift_step with Shift held, unless Shift is an amount key itself.
+// Asked from Windows, so letting go of Shift is never missed.
+int Step() {
+    const bool shift = g_keyLess != VK_SHIFT && g_keyMore != VK_SHIFT && (GetAsyncKeyState(VK_SHIFT) & 0x8000);
+    return shift ? g_cfg.shiftStep : 1;
+}
+
 int Int(const char* key, int fallback) {
     return static_cast<int>(GetPrivateProfileIntA("General", key, fallback, (g_base + ".ini").c_str()));
 }
@@ -81,6 +89,7 @@ void LoadConfig() {
 void LoadLooks() {
     g_keyLess = keynames::Usable(Int("less_key", 'A'), 'A');
     g_keyMore = keynames::Usable(Int("more_key", 'D'), 'D');
+    g_cfg.shiftStep = std::clamp(Int("shift_step", 10), 1, 10000);
     g_keyStop = keynames::Usable(Int("stop_key", 'F'), 'F');
     char less[16], more[16], stop[16];
     const std::string ini = g_base + ".ini";
@@ -599,7 +608,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.7.0, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log(GameTimer(), "Campfire Queue 0.8.0, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
         cq::kPadButtons[g_cfg.pad.less].name, cq::kPadButtons[g_cfg.pad.more].name, cq::kPadButtons[g_cfg.pad.stop].name);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
@@ -658,7 +667,7 @@ void ScriptMain() {
         steps += input.steps;
         stop |= input.stop;
         moved |= input.moved;
-        steps += mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess);
+        steps += (mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess)) * Step();
         stop |= mouseStop.Presses(g_keyStop) > 0;
 
         const std::vector<cq::Prompt> prompts = ReadPrompts();
@@ -682,7 +691,7 @@ void ScriptMain() {
             const int possible = limit.Read(now);
             most = possible < 0 ? cq::Queue::kMaxUnknown : (std::max)(possible, 1);
             if (!usingPad) {
-                steps += keys::Clicked(now);                     // a click on A or D counts as the key
+                steps += keys::Clicked(now) * Step();            // a click on A or D counts as the key
                 if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);   // SET_MOUSE_CURSOR_STYLE: the pointing hand, as on the game's hints
             }
             if (steps) {
@@ -750,8 +759,8 @@ void ScriptMain() {
 
 void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
     if (isUp) return;       // repeats while the key is held count too, so a large number is quick to set
-    if (static_cast<int>(key) == g_keyMore) ++g_steps;
-    else if (static_cast<int>(key) == g_keyLess) --g_steps;
+    if (static_cast<int>(key) == g_keyMore) g_steps += Step();
+    else if (static_cast<int>(key) == g_keyLess) g_steps -= Step();
     else if (static_cast<int>(key) == g_keyStop) g_stop = true;
     else if (key == VK_UP || key == VK_DOWN || key == 'W' || key == 'S' || key == 'Q' || key == 'E') g_moved = true;
 }
