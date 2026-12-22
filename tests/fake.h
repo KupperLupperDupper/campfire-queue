@@ -11,6 +11,10 @@ struct FakeScenario {
     int ammoWindow = 800;        // how long ammo crafting offers "again" inside its loop
     bool pad = false;            // a controller is in use
     bool playStation = false;    // pad_buttons=1
+    const char *padLess = "LT", *padMore = "RT", *padStop = "B";     // the ini's controller buttons
+    int keyLess = 'A', keyMore = 'D';     // the ini's keys, and what the line shows for them
+    const char *nameLess = "A", *nameMore = "D";
+    bool noIcons = false;        // the game's icon dictionary does not load
     bool fast = false;           // the mod holds "craft faster"
     const char* textStyle = "2";
     bool lateFocus = false;      // another recipe is selected, and the game takes a moment to notice
@@ -23,4 +27,4 @@ struct FakeScenario {
     const char* stopWord = "Stop";        // the line while crafting, in that language
     const char* amountWord = "Amount";    // how the line in the menu starts
 };
-struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops, pressed, sounds; char text[256], line[96]; };
+struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops, pressed, sounds, amountIcons, stopIcons; char text[256], line[96]; };

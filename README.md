@@ -55,7 +55,7 @@ Makes a chosen number of items at a campfire in **Red Dead Redemption 2 story mo
 2. Download the zip from Nexus Mods or the [latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest).
 3. Close the game and put `CampfireQueue.asi` and `CampfireQueue.ini` in the game folder, next to `RDR2.exe`.
 
-To remove the mod, delete `CampfireQueue.asi`, `CampfireQueue.ini` and `CampfireQueue.log` from the game folder.
+To remove the mod, delete the files that start with `CampfireQueue` from the game folder.
 
 ## ✦ Use
 
@@ -74,6 +74,27 @@ On other controllers it is the two triggers and the right one of the four face b
 
 The mod can only read controllers that Windows sees as an Xbox controller. A PlayStation controller therefore needs Steam Input: turn it on for the game in Steam, under Properties > Controller. The game then sees an Xbox controller and shows Xbox buttons, and so does the mod. If another mod gives the game PlayStation buttons, set `pad_buttons=1` in `CampfireQueue.ini` to see L2, R2 and the circle here too. Use one controller at a time; the mod reads the first one it finds.
 
+## ✦ Change the buttons
+
+You can choose the buttons yourself, on the keyboard, the mouse and the controller:
+
+1. Open `CampfireQueue.ini` in the game folder, next to `RDR2.exe`, with Notepad.
+2. Change the number or name after `=` and save.
+3. The mod reads the file again while its line is on the screen, so there is no need to restart the game. The line shows the new buttons.
+
+| Suggestion | Write in `CampfireQueue.ini` | Good to know |
+|---|---|---|
+| ⌨️ **A / D** (as it comes) | `less_key=65` `more_key=68` | |
+| ⌨️ **Numpad - / +** | `less_key=109` `more_key=107` | The game does not use them |
+| ⌨️ **Comma / period** | `less_key=188` `more_key=190` | The game does not use them |
+| 🖱️ **Side buttons** of the mouse | `less_key=5` `more_key=6` | Shown as M4 and M5. Some of the game's menus use them for back and forward |
+| 🎮 **LT / RT** (as it comes) | `pad_less=LT` `pad_more=RT` | |
+| 🎮 **Click the sticks** (LS / RS) | `pad_less=LS` `pad_more=RS` | LT and RT are free in the crafting menu, so this is only a matter of taste. |
+
+- **Controller names:** `LT`, `RT`, `LB`, `RB`, `LS`, `RS`, `A`, `B`, `X`, `Y`, or PlayStation's `L2`, `R2`, `L1`, `R1`, `L3`, `R3`, `CROSS`, `CIRCLE`, `SQUARE`, `TRIANGLE`. A, B, X, Y, LB, RB and the d-pad already do something in the crafting menu, and they keep doing it, so they are best left alone.
+- **Other keys:** find the number in [Windows' list of key codes](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes) and write it as a decimal number: 0x6B is 107. The line shows the name of any key you choose, such as Enter or Num +; a key without a name shows its number. The left and right mouse buttons cannot be used. Avoid keys the crafting menu already uses, such as W, S, Q, E, F, Space and Enter.
+- Clicking the two buttons on the screen with the left mouse button always works, whatever keys you choose.
+
 ## ✦ Settings
 
 Everything is set in `CampfireQueue.ini`, and the looks are read again while the game runs.
@@ -83,7 +104,8 @@ Everything is set in `CampfireQueue.ini`, and the looks are read again while the
 | `language=auto` | The language of the mod's texts: the game's own, or one of `en`, `fr`, `de`, `it`, `es`, `es-mx`, `pt`, `pl`, `ru`, `ko`, `ja`, `zh-tw`, `zh-cn` |
 | `fast_craft=1` | Holds the game's own "craft faster" button; `0` for the normal speed |
 | `pad_buttons=0` | `1` shows PlayStation buttons |
-| `less_key`, `more_key`, `stop_key` | The keys, as Windows key codes |
+| `less_key`, `more_key`, `stop_key` | The keys: see [Change the buttons](#-change-the-buttons) |
+| `pad_less=LT`, `pad_more=RT`, `pad_stop=B` | The controller buttons: see [Change the buttons](#-change-the-buttons) |
 | `hints_at_edge=1` | `0` if the lines stand too far out on a wide screen |
 | `check_version=1` | `0` to try another game version at your own risk |
 
@@ -92,7 +114,7 @@ Problems are written to `CampfireQueue.log` next to the ini.
 ## ✦ Tested, and not tested
 
 - ✅ Played on keyboard at 1920x1080 with Alexander Blade's ScriptHookRDR2: food, tonics and ammo make exactly the chosen amount.
-- ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input.
+- ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input. LT, RT and B are drawn with the game's own icons.
 - 🧪 Only covered by the tests so far: other resolutions and wide screens, ScriptHookRDR2 V2, and how the game's letters show the texts in other alphabets than the Latin one.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/campfire-queue/issues) or in the Bugs tab on Nexus Mods. Corrections to the translations from native speakers are very welcome.

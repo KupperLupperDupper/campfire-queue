@@ -45,7 +45,7 @@ jobs:
         run: |
           $stage = 'build/package'
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item build/CampfireQueue.asi, CampfireQueue.ini $stage
+          Copy-Item build/CampfireQueue.asi, CampfireQueue.ini, CampfireQueue-README.txt $stage
           Copy-Item LICENSE "$stage/CampfireQueue-LICENSE.txt"
           $zip = "build/CampfireQueue-$env:VERSION.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force

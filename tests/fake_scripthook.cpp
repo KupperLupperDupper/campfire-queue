@@ -24,6 +24,7 @@ FakeScenario sc;
 FakeResult res;
 int now, since, handles, loopPressed, heldMs;
 float cursorX = 0.5f, cursorY = 0.5f;
+bool asked;                              // for the icon dictionary
 bool clickNow;                          // the cursor button went down this frame
 State state;
 std::vector<UINT64> args;
@@ -148,6 +149,19 @@ API PUINT64 nativeCall() {
     case 0xB86F7CC2DC67AC60: reinterpret_cast<UINT64*>(args[1])[1] = args[0] - 40 + 9000; result = 1; break;
     case 0x6323AD277C4A2AFB: result = args[0] == 701 ? reinterpret_cast<UINT64>(sc.count) : reinterpret_cast<UINT64>("1"); break;
     case 0x546E342E01DE71CF: result = !sc.hintsUnknown && HintsShow(); break;
+    case 0x7332461FC59EB7EC: result = 1; break;                                 // DOES_STREAMED_TEXTURE_DICT_EXIST
+    case 0xC1BA29DF5631B0F8: asked = true; break;                               // REQUEST_STREAMED_TEXTURE_DICT
+    case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
+    case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
+        const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
+        const std::string set = sc.playStation ? "ps4_" : "";
+        const bool own = !strcmp(sc.padLess, "LT");                             // else LB, RS and Y
+        const bool amount = icon == set + (own ? "button_35_img" : "button_34_img") || icon == set + (own ? "button_37_img" : "button_25_img");
+        const bool stop = icon == set + (own ? "button_31_img" : "button_33_img");
+        if (!sc.pad || sc.noIcons || dict != "gamepad_icons_pc" || args.size() != 12 || (state == Menu ? !amount : !stop)) ++res.stray;
+        ++(amount ? res.amountIcons : res.stopIcons);
+        break;
+    }
     case 0x405224591DF02025: ++res.boxes; if (args[4] == 129) ++res.pressed; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
     case 0xFA925AC00EB830B9: {
         // Like the game, hand out a copy: the caller's buffer may be gone when the text is used.
@@ -170,7 +184,7 @@ API PUINT64 nativeCall() {
         else if (styled.find("$title") != std::string::npos && text.find(sc.amountWord) == 0) strncpy_s(res.line, text.c_str(), _TRUNCATE);
         else if (text == sc.stopWord) { ++res.stops; if (!sc.hintsUnknown && !HintsShow()) ++res.stray; }
         else if (sc.pad && (sc.playStation ? text == "L2" || text == "R2" : text == "LT" || text == "RT" || text == "B")) ++res.padKeys;
-        else if (sc.pad || (text != "A" && text != "D" && text != "F")) ++res.stray;
+        else if (sc.pad || (text != sc.nameLess && text != sc.nameMore && text != "F")) ++res.stray;
         break;
     }
     }
@@ -182,7 +196,7 @@ API void scriptWait(DWORD) {
     pressedNow.clear();
     now += 16;
     if (state == Menu && now - since > (sc.lateFocus ? 550 : 800) && !res.made)
-        for (; sc.more; sc.more += sc.more > 0 ? -1 : 1) Key(sc.more > 0 ? 'D' : 'A');
+        for (; sc.more; sc.more += sc.more > 0 ? -1 : 1) Key(sc.more < 0 ? sc.keyLess : sc.keyMore > 254 ? 'D' : sc.keyMore);     // no such key: the usual one
     // Clicks in the menu, one every third frame after the keys: on D and A of the amount line (1920x1080), and beside them.
     clickNow = false;
     if (state == Menu && now - since > 900 && !res.made && (now / 16) % 3 == 0) {
@@ -197,6 +211,7 @@ API void scriptWait(DWORD) {
 }
 extern "C" API void FakeRun(const FakeScenario* scenario, FakeResult* out) {
     sc = *scenario; res = {}; now = 16; handles = 0; memset(g, 0, sizeof(g));
+    asked = false;
     pressedNow.clear(); pressedBefore.clear(); fill.clear();
     g[0] = sc.badTable ? 3 : 49;
     Add(ACCEPT, 3, true, false, kOtherThread);      // another script's prompt that must be ignored

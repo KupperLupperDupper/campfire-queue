@@ -1,4 +1,5 @@
 // Edge cases of the queue logic that are awkward to reach through the whole mod.
+#include "../src/keynames.h"
 #include "../src/lang.h"
 #include "../src/queue.h"
 #include "../src/pad.h"
@@ -6,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#pragma comment(lib, "user32.lib")
 using namespace cq;
 static int failures;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
@@ -59,6 +61,33 @@ int main() {
     CHECK(pad.Update(more, 560).holding == 1);
     pad.Update(none, 600);
     CHECK(pad.Update(less, 620).steps == -1);
+    // Other buttons from the ini
+    const PadChoice sticks = ChoosePad("ls", "R3", "Y");
+    PadState ls, rs, y;
+    ls.buttons = 0x0040; rs.buttons = 0x0080; y.buttons = 0x8000;
+    pad.Update(none, 1000, sticks);
+    CHECK(pad.Update(ls, 1016, sticks).steps == -1 && pad.Update(rs, 1032, sticks).steps == 1 && pad.Update(rs, 1500, sticks).steps == 1);
+    CHECK(pad.Update(y, 1516, sticks).stop && !pad.Update(y, 1532, sticks).stop);
+    CHECK(!pad.Update(b, 1548, sticks).stop && pad.Update(more, 1564, sticks).steps == 0);
+    CHECK(!sticks.Uses(kRT) && ChoosePad("LT", "RT", "B").Uses(kRT));
+    CHECK(ChoosePad("nonsense", "", "?").less == kLT && ChoosePad("nonsense", "", "?").more == kRT && ChoosePad("", "", "?").stop == kB);
+    CHECK(ChoosePad("RB", "rb", "B").less == kLT && ChoosePad("RB", "rb", "B").more == kRT);
+
+    // The name on the key: every key has one, nothing the game's text would read as a code, and the ones people know are right.
+    for (int key = 1; key < 255; ++key) {
+        const std::string name = keynames::Name(key);
+        const bool escaped = name == "&lt;" || name == "&gt;" || name == "&amp;";
+        bool ok = !name.empty() && name.size() <= 7 && name.find('~') == std::string::npos && (escaped || name.find_first_of("<>&") == std::string::npos);
+        for (const char c : name) ok = ok && static_cast<unsigned char>(c) >= ' ' && c != 127;
+        ok = ok && name != " " && keynames::Width(key, 31) >= 31 && keynames::Width(key, 31) < 90;
+        CHECK(ok);
+    }
+    CHECK(keynames::Name('A') == "A" && keynames::Name('7') == "7" && keynames::Name(VK_F12) == "F12" && keynames::Name(VK_ADD) == "Num +");
+    CHECK(keynames::Name(VK_SPACE) == "Space" && keynames::Name(VK_RETURN) == "Enter" && keynames::Name(VK_LEFT) == "Left" && keynames::Name(5) == "M4");
+    CHECK(keynames::Usable(VK_RSHIFT, 'A') == VK_SHIFT && keynames::Usable(0, 'A') == 'A' && keynames::Usable(1, 'A') == 'A' && keynames::Usable(999, 'D') == 'D' && keynames::Usable(5, 'A') == 5);
+    CHECK(keynames::Width('A', 31) == 31 && keynames::Width(5, 31) == 31 && keynames::Width(VK_SPACE, 31) > 55);
+    const Screen wide;
+    CHECK(AmountKeyAt(wide, 1833, 777, 1863, 777, 80, 60) == 1 && AmountKeyAt(wide, 1804, 777, 1863, 777, 80, 60) == 1 && AmountKeyAt(wide, 1725, 777, 1863, 777, 80, 60) == -1 && AmountKeyAt(wide, 1715, 777, 1863, 777, 80, 60) == 0);
 
     // Resolution
     auto close = [](float a, float b) { return a - b < 0.6f && b - a < 0.6f; };

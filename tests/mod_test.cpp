@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include "fake.h"
 
 extern "C" __declspec(dllimport) void FakeRun(const FakeScenario*, FakeResult*);
@@ -13,6 +14,11 @@ static FakeResult Run(const char* name, const FakeScenario& s, int made, const c
     WritePrivateProfileStringA("General", "check_version", version ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "text_style", s.textStyle, ini);
     WritePrivateProfileStringA("General", "pad_buttons", s.playStation ? "1" : "0", ini);
+    WritePrivateProfileStringA("General", "less_key", std::to_string(s.keyLess).c_str(), ini);
+    WritePrivateProfileStringA("General", "more_key", std::to_string(s.keyMore).c_str(), ini);
+    WritePrivateProfileStringA("General", "pad_less", s.padLess, ini);
+    WritePrivateProfileStringA("General", "pad_more", s.padMore, ini);
+    WritePrivateProfileStringA("General", "pad_stop", s.padStop, ini);
     WritePrivateProfileStringA("General", "fast_craft", s.fast ? "1" : "0", ini);
     WritePrivateProfileStringA("General", "language", s.iniLanguage, ini);
     WritePrivateProfileStringA("General", "key_fallback", "0", ini);   // the test must never send real keys
@@ -36,9 +42,18 @@ int main() {
     if (r.firstStow > slow - 5000) { printf("FAIL not faster: %d, was %d\n", r.firstStow, slow); ++failures; }
     s = {}; s.fast = true; s.more = 0; Run("craft faster, one item", s, 1, "");
     s = {}; s.pad = true; r = Run("the lines on a controller", s, 5, "Done");
-    if (!r.padKeys || r.rings) { printf("FAIL controller buttons\n"); ++failures; }
+    if (!r.amountIcons || !r.stopIcons || r.rings) { printf("FAIL controller icons\n"); ++failures; }
     s.playStation = true; r = Run("the lines on PlayStation", s, 5, "Done");
-    if (!r.padKeys || !r.rings) { printf("FAIL PlayStation buttons\n"); ++failures; }
+    if (!r.amountIcons || !r.stopIcons || r.rings) { printf("FAIL PlayStation icons\n"); ++failures; }
+    s = {}; s.pad = true; s.padLess = "LB"; s.padMore = "RS"; s.padStop = "Y"; r = Run("other controller buttons", s, 5, "Done");
+    if (!r.amountIcons || !r.stopIcons || r.padKeys) { printf("FAIL other controller buttons\n"); ++failures; }
+    // Without the game's icons the mod draws its own.
+    s = {}; s.pad = true; s.noIcons = true; r = Run("a controller, no game icons", s, 5, "Done");
+    if (!r.padKeys || r.rings || r.amountIcons) { printf("FAIL drawn controller buttons\n"); ++failures; }
+    s.playStation = true; r = Run("PlayStation, no game icons", s, 5, "Done");
+    if (!r.padKeys || !r.rings || r.amountIcons) { printf("FAIL drawn PlayStation buttons\n"); ++failures; }
+    s = {}; s.keyLess = VK_SUBTRACT; s.keyMore = VK_ADD; s.nameLess = "Num -"; s.nameMore = "Num +"; Run("numpad keys", s, 5, "Done");
+    s = {}; s.keyLess = VK_SPACE; s.keyMore = 999; s.nameLess = "Space"; Run("space, and a number that is no key", s, 5, "Done");
     s = {}; s.more = 9; Run("food, 10", s, 10, "Done");
     s = {}; s.materials = 3; Run("food, only 3 materials", s, 3, "Stopped: no materials or satchel full");
     s = {}; s.recipe = FakeBait; Run("recipe without stow", s, 5, "Done");
