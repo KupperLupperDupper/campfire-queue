@@ -449,7 +449,7 @@ void Key(const char* text, Shape shape, float x, float y, bool pressed = false, 
     Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + (key ? g_cfg.keyDrop : 1.4f), size, 0);
 }
 void Key(int key, float x, float y, bool pressed = false) {
-    Key(keynames::Name(key).c_str(), Shape::Key, x, y, pressed, keynames::Width(key, kKey));
+    if (!icons::DrawMouse(key, x, y, pressed)) Key(keynames::Name(key).c_str(), Shape::Key, x, y, pressed, keynames::Width(key, kKey));
 }
 // A controller button: the game's own icon, or drawn when the icons cannot be loaded.
 void PadKey(int button, float x, float y, bool pressed = false) {
@@ -608,7 +608,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.8.0, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log(GameTimer(), "Campfire Queue 0.8.1, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
         cq::kPadButtons[g_cfg.pad.less].name, cq::kPadButtons[g_cfg.pad.more].name, cq::kPadButtons[g_cfg.pad.stop].name);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");

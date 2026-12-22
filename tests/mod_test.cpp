@@ -79,6 +79,10 @@ int main() {
     s.playStation = true; r = Run("PlayStation, no game icons", s, 5, "Done");
     if (!r.padKeys || !r.rings || r.amountIcons) { printf("FAIL drawn PlayStation buttons\n"); ++failures; }
     s = {}; s.keyLess = VK_SUBTRACT; s.keyMore = VK_ADD; s.nameLess = "Num -"; s.nameMore = "Num +"; Run("numpad keys", s, 5, "Done");
+    s = {}; s.keyLess = VK_XBUTTON1; s.keyMore = VK_XBUTTON2; s.nameLess = "M4"; s.nameMore = "M5"; r = Run("the side buttons of a mouse", s, 5, "Done");
+    if (!r.amountIcons) { printf("FAIL mouse icons\n"); ++failures; }
+    s.noIcons = true; r = Run("a mouse, no game icons", s, 5, "Done");
+    if (r.amountIcons) { printf("FAIL mouse icons that cannot be loaded\n"); ++failures; }
     s = {}; s.keyLess = VK_SPACE; s.keyMore = 999; s.nameLess = "Space"; Run("space, and a number that is no key", s, 5, "Done");
     s = {}; s.shift = true; s.more = 1; Run("one press with Shift", s, 11, "Done");
     s = {}; s.shift = true; s.more = -1; Run("Shift never goes below 1", s, 1, "");

@@ -154,6 +154,8 @@ API PUINT64 nativeCall() {
     case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
     case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
         const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
+        if (!sc.pad && !sc.noIcons && dict == "gamepad_icons_pc" && args.size() == 12 && state == Menu && sc.keyLess == VK_XBUTTON1 &&
+            (icon == "button_103_img" || icon == "button_104_img")) { ++res.amountIcons; break; }       // the side buttons of a mouse
         const std::string set = sc.playStation ? "ps4_" : "";
         const bool own = !strcmp(sc.padLess, "LT");                             // else LB, RS and Y
         const bool amount = icon == set + (own ? "button_35_img" : "button_34_img") || icon == set + (own ? "button_37_img" : "button_25_img");
