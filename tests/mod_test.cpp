@@ -68,14 +68,14 @@ int main() {
     if (r.firstStow > slow - 5000) { printf("FAIL not faster: %d, was %d\n", r.firstStow, slow); ++failures; }
     s = {}; s.fast = true; s.more = 0; Run("craft faster, one item", s, 1, "");
     s = {}; s.pad = true; r = Run("the lines on a controller", s, 5, "Done");
-    if (!r.amountIcons || !r.stopIcons || r.rings) { printf("FAIL controller icons\n"); ++failures; }
+    if (!r.amountIcons || !r.stopIcons || r.rings || !r.pressRings || r.pressed) { printf("FAIL controller icons\n"); ++failures; }
     s.playStation = true; r = Run("the lines on PlayStation", s, 5, "Done");
     if (!r.amountIcons || !r.stopIcons || r.rings) { printf("FAIL PlayStation icons\n"); ++failures; }
     s = {}; s.pad = true; s.padLess = "LB"; s.padMore = "RS"; s.padStop = "Y"; r = Run("other controller buttons", s, 5, "Done");
-    if (!r.amountIcons || !r.stopIcons || r.padKeys) { printf("FAIL other controller buttons\n"); ++failures; }
+    if (!r.amountIcons || !r.stopIcons || r.padKeys || !r.pressRings) { printf("FAIL other controller buttons\n"); ++failures; }
     // Without the game's icons the mod draws its own.
     s = {}; s.pad = true; s.noIcons = true; r = Run("a controller, no game icons", s, 5, "Done");
-    if (!r.padKeys || r.rings || r.amountIcons) { printf("FAIL drawn controller buttons\n"); ++failures; }
+    if (!r.padKeys || r.rings || r.amountIcons || r.pressRings) { printf("FAIL drawn controller buttons\n"); ++failures; }
     s.playStation = true; r = Run("PlayStation, no game icons", s, 5, "Done");
     if (!r.padKeys || !r.rings || r.amountIcons) { printf("FAIL drawn PlayStation buttons\n"); ++failures; }
     s = {}; s.keyLess = VK_SUBTRACT; s.keyMore = VK_ADD; s.nameLess = "Num -"; s.nameMore = "Num +"; Run("numpad keys", s, 5, "Done");
