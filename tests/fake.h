@@ -29,4 +29,4 @@ struct FakeScenario {
     const char* stopWord = "Stop";        // the line while crafting, in that language
     const char* amountWord = "Amount";    // how the line in the menu starts
 };
-struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops, pressed, sounds, amountIcons, stopIcons, pressRings; char text[256], line[96]; };
+struct FakeResult { int made, stowed, firstStow, padKeys, rings, again, presses, stray, posts, boxes, stops, pressed, sounds, amountIcons, stopIcons, discs; char text[256], line[96]; };

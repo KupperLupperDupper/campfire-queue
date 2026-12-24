@@ -154,7 +154,6 @@ API PUINT64 nativeCall() {
     case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
     case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
         const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
-        if (dict == "rpg_meter") { if (args[10] == 255) ++res.pressRings; if (!sc.pad || sc.noIcons || state != Menu || icon != "rpg_meter_99" || args.size() != 12) ++res.stray; break; }
         if (!sc.pad && !sc.noIcons && dict == "gamepad_icons_pc" && args.size() == 12 && state == Menu && sc.keyLess == VK_XBUTTON1 &&
             (icon == "button_103_img" || icon == "button_104_img")) { ++res.amountIcons; break; }       // the side buttons of a mouse
         const std::string set = sc.playStation ? "ps4_" : "";
@@ -165,7 +164,7 @@ API PUINT64 nativeCall() {
         ++(amount ? res.amountIcons : res.stopIcons);
         break;
     }
-    case 0x405224591DF02025: ++res.boxes; if (args[4] == 129) ++res.pressed; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
+    case 0x405224591DF02025: ++res.boxes; if (args[7] < 255) ++res.discs; if (args[4] == 129) ++res.pressed; if (!args[4]) ++res.rings; if (state == Idle || state == Coffee) ++res.stray; break;
     case 0xFA925AC00EB830B9: {
         // Like the game, hand out a copy: the caller's buffer may be gone when the text is used.
         static char copies[16][1024];

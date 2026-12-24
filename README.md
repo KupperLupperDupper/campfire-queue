@@ -116,7 +116,7 @@ Problems are written to `CampfireQueue.log` next to the ini.
 ## ✦ Tested, and not tested
 
 - ✅ Played on keyboard at 1920x1080 with Alexander Blade's ScriptHookRDR2: food, tonics and ammo make exactly the chosen amount.
-- ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input. LT, RT and B are drawn with the game's own icons, and LT and RT have a round ring that turns white when pressed, like the game's.
+- ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input. LT, RT and B are drawn with the game's own icons, and LT and RT get a round grey disc when pressed, like the game's.
 - 🧪 Only covered by the tests so far: other resolutions and wide screens, ScriptHookRDR2 V2, and how the game's letters show the texts in other alphabets than the Latin one.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/campfire-queue/issues) or in the Bugs tab on Nexus Mods. Corrections to the translations from native speakers are very welcome.
