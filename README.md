@@ -14,7 +14,7 @@
   <a href="https://github.com/KupperLupperDupper/campfire-queue/releases/latest"><img src="https://img.shields.io/github/v/release/KupperLupperDupper/campfire-queue?color=8b1e1e" alt="Latest release"></a>
 </p>
 
-Makes a chosen number of items at a campfire in **Red Dead Redemption 2 story mode**, one after another, with the game's own animation, materials and challenge progress. The game's own code makes every item; the mod only presses the prompts.
+Makes a chosen number of items at a campfire, or when you craft without one, in **Red Dead Redemption 2 story mode**, one after another, with the game's own animation, materials and challenge progress. The game's own code makes every item; the mod only presses the prompts.
 
 <table>
   <tr>
@@ -59,11 +59,11 @@ To remove the mod, delete the files that start with `CampfireQueue` from the gam
 
 ## ✦ Use
 
-1. Kneel by a campfire and open the crafting menu.
+1. Open the crafting menu, by a campfire or without one. Without a fire, the amount only shows for recipes you can make there.
 2. Set the amount at the lower right. The highest amount is what your materials and the room in your satchel allow, so it depends on which satchel you have and what is already in it. It starts at 1, which is normal crafting. If the mod cannot read the game's limit, the highest amount is 99.
 3. Start the recipe as usual. The rest is made by itself, and it stops at the amount.
 
-The amount is fixed once it has started. Stopping finishes the current item, and you use it or stow it yourself. The queue also stops when the materials run out, the satchel is full or you leave the fire.
+The amount is fixed once it has started. Stopping finishes the current item, and you use it or stow it yourself. The queue also stops when the materials run out, the satchel is full or you leave the crafting.
 
 | | ⌨️ Keyboard | 🎮 Xbox controller | 🎮 PlayStation controller |
 |---|:---:|:---:|:---:|
@@ -136,7 +136,7 @@ Every push is built and tested by [GitHub Actions](.github/workflows/build.yml).
 
 ## ✦ How it works
 
-- The game's scripts `player_camp` and `interactive_campfire` share a table of button prompts. The mod reads it to see where in the crafting the player is, and presses the prompts through the game's control system.
+- The game's scripts `player_camp`, `interactive_campfire` and `simple_crafting` (without a fire) share a table of button prompts. The mod reads it to see where in the crafting the player is, and presses the prompts through the game's control system.
 - `src/queue.h` decides when to press and when to stop and knows nothing about the game. `src/main.cpp` reads the game and draws the lines. `src/lang.h` holds the texts in the 13 languages.
 - The tests run the built `.asi` against `tests/fake_scripthook.cpp`, a model of the game's scripts.
 

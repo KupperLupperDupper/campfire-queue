@@ -26,7 +26,7 @@ namespace {
 constexpr int kTable = 1945188, kSlots = 48, kStride = 18;
 constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16;
 constexpr int kInUse = 2, kDisabled = 4;
-constexpr UINT32 kPlayerCamp = 954940763u, kInteractiveCampfire = 2790161247u;
+constexpr UINT32 kPlayerCamp = 954940763u, kInteractiveCampfire = 2790161247u, kSimpleCrafting = 3686409115u;     // the last one is crafting without a fire
 
 HMODULE g_module;
 std::string g_base;                  // path without extension, next to the .asi
@@ -207,7 +207,7 @@ std::vector<cq::Prompt> ReadPrompts() {
         const int flags = Slot(i, kFlags);
         if (!(flags & kInUse)) continue;
         const UINT32 owner = ThreadHash(Slot(i, kThread));
-        if (owner != kPlayerCamp && owner != kInteractiveCampfire) continue;
+        if (owner != kPlayerCamp && owner != kInteractiveCampfire && owner != kSimpleCrafting) continue;
         const int handle = Slot(i, kHandle);
         if (!PromptValid(handle)) continue;
         const UINT32 control = static_cast<UINT32>(Slot(i, kControl));
@@ -608,7 +608,7 @@ void ScriptMain() {
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.8.3, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log(GameTimer(), "Campfire Queue 0.9.0, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
         cq::kPadButtons[g_cfg.pad.less].name, cq::kPadButtons[g_cfg.pad.more].name, cq::kPadButtons[g_cfg.pad.stop].name);
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
@@ -624,9 +624,10 @@ void ScriptMain() {
     keys::Sounds sounds;
     keys::MouseButton mouseLess, mouseMore, mouseStop;
     cq::Phase last = cq::Phase::None;
-    bool nearFire = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false, languageLogged = false;
+    bool canCraft = false, noFire = false, craftOff = false, tableOk = false, tableLogged = false, fromMenu = false, hintsWork = false, wasFaster = false, languageLogged = false;
     int held = 0, waitUntil = 0, waitItem = 0;      // presses right after a move wait for the game to select the new recipe
     int queueStart = 0, nextCheck = 0, amount = 1, most = cq::Queue::kMaxUnknown;
+    ULONGLONG nextRealCheck = 0;
 
     while (true) {
         scriptWait(0);
@@ -639,22 +640,32 @@ void ScriptMain() {
         bool stop = g_stop.exchange(false), moved = g_moved.exchange(false);
         auto say = [&](const char* text) { messages.Show(text, real, 4000); };
 
-        if (now >= nextCheck) {
+        // Without a fire the script starts together with the menu, where the game's timer is slow, so real time counts too.
+        if (now >= nextCheck || GetTickCount64() >= nextRealCheck) {
             nextCheck = now + 500;
+            nextRealCheck = GetTickCount64() + 250;
             if (last == cq::Phase::Menu || queue.Active()) { LoadLooks(); ReadScreen(now); }
             const int language = Language();
             if (language != g_lang || !languageLogged) { Log(now, "language %s", cq::LanguageCode(language)); languageLogged = true; }
             g_lang = language;
-            nearFire = ScriptRuns(kPlayerCamp) || ScriptRuns(kInteractiveCampfire);
-            if (nearFire && !tableOk) {
+            const bool simple = ScriptRuns(kSimpleCrafting);
+            if (simple != noFire) Log(now, simple ? "crafting without a fire: begins" : "crafting without a fire: ends");
+            noFire = simple;
+            canCraft = noFire || ScriptRuns(kPlayerCamp) || ScriptRuns(kInteractiveCampfire);
+            if (canCraft && !tableOk) {
                 int header;
                 tableOk = TableLooksRight(header);
                 if (tableOk || !tableLogged) Log(now, "prompt table header %d: %s", header, tableOk ? "ok" : "unexpected, staying off");
                 tableLogged = true;
             }
         }
-        if (!nearFire || !tableOk) {
-            if (queue.Active()) { queue.End(cq::Stop::LeftCrafting); Log(now, "%s", cq::Text(queue.LastStop())); }
+        if (!canCraft || !tableOk) {
+            if (queue.Active()) {
+                queue.End(cq::Stop::LeftCrafting);
+                Log(now, "%s", cq::Text(queue.LastStop()));
+                say(StopText(queue.LastStop()));
+            }
+            last = tracker.Update({});
             presser.Release();
             amount = 1;
             fromMenu = false;
@@ -690,7 +701,9 @@ void ScriptMain() {
             if (moved) { waitUntil = real + 400; waitItem = limit.Item(); }
             const int possible = limit.Read(now);
             most = possible < 0 ? cq::Queue::kMaxUnknown : (std::max)(possible, 1);
-            if (!usingPad) {
+            // Without a fire the menu also lists recipes that need one, with or without the materials. The amount hides when the game's Craft is off.
+            craftOff = noFire && std::none_of(prompts.begin(), prompts.end(), [](const cq::Prompt& p) { return p.control == cq::control::MenuAccept && p.enabled; });
+            if (!usingPad && !craftOff) {
                 steps += keys::Clicked(now) * Step();            // a click on A or D counts as the key
                 if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);   // SET_MOUSE_CURSOR_STYLE: the pointing hand, as on the game's hints
             }
@@ -703,12 +716,13 @@ void ScriptMain() {
             held += steps;
             if (real >= waitUntil || limit.Item() != waitItem) {
                 waitUntil = 0;
+                if (craftOff) held = 0;
                 if (held > 0 && amount >= most) say(Tr(cq::Msg::NoRoom));
                 applied = held;
                 amount += held;
                 held = 0;
             }
-            amount = std::clamp(amount, 1, most);
+            amount = craftOff ? 1 : std::clamp(amount, 1, most);
             if (applied && amount != before) sounds.Play(amount > before ? "Nav_Right" : "Nav_Left");   // the recipe arrows' sound, only when the amount moves
         } else {
             held = waitUntil = 0;
@@ -746,10 +760,10 @@ void ScriptMain() {
             say(StopText(queue.LastStop()));
         }
 
-        if (phase == cq::Phase::Menu) {
+        if (phase == cq::Phase::Menu && !craftOff) {
             const int holding = usingPad ? input.holding : keys::Holding();
             keys::DrawAmount(amount, usingPad, holding ? holding : GetTickCount64() < pressUntil ? pressKey : 0);
-        } else if (phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
+        } else if (phase != cq::Phase::Menu && phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
                    (hints || (!hintsWork && now - queueStart >= g_cfg.stopDelay))) {      // together with the game's own hints
             keys::DrawStop(prompts.size() > 1 ? 2 : 1, usingPad);
         }

@@ -2,6 +2,8 @@
 enum FakeRecipe { FakeFood, FakeBait, FakeAmmo, FakeCoffee };
 struct FakeScenario {
     FakeRecipe recipe = FakeFood;
+    bool noFire = false;         // the game's script for crafting without a fire, which starts with the menu
+    bool needsFire = false;      // the selected recipe needs a fire, so the game turns off Craft
     int materials = 50;
     int more = 4;                // presses of D in the recipe menu
     int stopAt = 0;              // F is pressed

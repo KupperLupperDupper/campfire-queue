@@ -95,6 +95,17 @@ int main() {
     s = {}; s.recipe = FakeAmmo; Run("ammo, 5", s, 5, "Done");
     s = {}; s.recipe = FakeAmmo; s.ammoWindow = 150; Run("ammo, short window", s, 5, "Done");
     s = {}; s.recipe = FakeAmmo; s.materials = 2; Run("ammo, only 2 materials", s, 2, "Stopped: no materials or satchel full");
+    // Crafting without a fire: another script with the same menu, and the same course as ammo at the fire.
+    s = {}; s.noFire = true; s.recipe = FakeAmmo; r = Run("no fire, 5", s, 5, "Done");
+    if (strcmp(r.line, "Amount: 5")) { printf("FAIL line %s\n", r.line); ++failures; }
+    s.materials = 2; Run("no fire, only 2 materials", s, 2, "Stopped: no materials or satchel full");
+    s = {}; s.noFire = true; s.recipe = FakeAmmo; s.more = 0; r = Run("no fire, amount left at 1", s, 1, "");
+    if (r.presses) ++failures;
+    s = {}; s.noFire = true; s.recipe = FakeAmmo; s.leaveAt = 8500; Run("no fire, left during item 2", s, 2, "Stopped: left crafting");
+    s = {}; s.noFire = s.needsFire = true; s.clicksMore = 2; r = Run("no fire, the recipe needs one", s, 0, "");
+    if (r.line[0] || r.presses || r.boxes || r.sounds) { printf("FAIL the amount shows for a recipe that needs a fire\n"); ++failures; }
+    s.count = "0"; r = Run("no fire, and no materials either", s, 0, "");
+    if (r.line[0] || r.presses || r.boxes || r.sounds) { printf("FAIL the amount shows without materials\n"); ++failures; }
     s = {}; s.stopAt = 25000; r = Run("stopped during item 2", s, 2, "Stopped after this one");
     if (!r.stops || r.presses != 2) { printf("FAIL no stop line\n"); ++failures; }
     s = {}; s.changeAt = 25000; Run("D while crafting does nothing", s, 5, "Done");

@@ -11,6 +11,7 @@
 typedef void (*KeyboardHandler)(DWORD, WORD, BYTE, BOOL, BOOL, BOOL, BOOL);
 
 namespace {
+constexpr UINT32 kPlayerCamp = 954940763u, kSimpleCrafting = 3686409115u;
 constexpr int kTable = 1945188, kStride = 18, kCampThread = 7, kOtherThread = 9;
 constexpr UINT32 A = 0x5181713D, B = 0x3B24C470, X = 0xE3BF959B, EAT = 0xB99A9CAD, ACCEPT = 0x43DBF61F,
                  CANCEL = 0x308588E6, OPTION = 0xFBD7B3E6, EXTRA = 0xD596CFB0, SATCHEL = 0x4CC0E2FE;
@@ -57,8 +58,8 @@ bool Left() { return sc.materials > res.made; }
 
 void Go(State s) {
     state = s; since = now;
-    if (s == Idle) { Clear(); Add(SATCHEL, 3, true); Add(A, 2, true); Add(X, 2, true); Add(B, 1, true); Add(B, 2, true); }
-    if (s == Menu) { Clear(); Add(CANCEL, 3, true); Add(ACCEPT, 3, true); Add(EXTRA, 1, true); Add(OPTION, 1, true); }
+    if (s == Idle) { Clear(); if (sc.noFire) return; Add(SATCHEL, 3, true); Add(A, 2, true); Add(X, 2, true); Add(B, 1, true); Add(B, 2, true); }
+    if (s == Menu) { Clear(); Add(CANCEL, 3, true); Add(ACCEPT, 3, !sc.needsFire); Add(EXTRA, 1, true); Add(OPTION, 1, true); }
     if (s == Work) { heldMs = 0; Clear(); ++res.made; Add(A, 2, false, true); }
     if (s == Stow) { Clear(); Add(EAT, 1, true); Add(X, 1, true); }
     if (s == AgainWait) { Clear(); Add(A, 2, false); Add(B, 1, false); Add(B, 1, false); }
@@ -72,7 +73,7 @@ void Step() {
     const int t = now - since;
     switch (state) {
     case Idle: if (now >= 1000 && now < 1100) Go(Menu); break;
-    case Menu: if (t > 2000 && !res.made) Go(sc.recipe == FakeAmmo ? AmmoLoop : sc.recipe == FakeCoffee ? Coffee : Work); break;
+    case Menu: if (t > 2000 && !res.made && !sc.needsFire) Go(sc.recipe == FakeAmmo ? AmmoLoop : sc.recipe == FakeCoffee ? Coffee : Work); break;
     case Work:
         if (t > 800) Enable(A, 2, true);
         if (Held(A)) heldMs += 32;
@@ -120,8 +121,8 @@ API PUINT64 nativeCall() {
     result = 0;
     switch (hash) {
     case 0x4F67E8ECA7D3F667: result = now; break;
-    case 0x8E34C953364A76DD: result = static_cast<UINT32>(args[0]) == 954940763u; break;
-    case 0x724CB89D35B283D0: result = args[0] == kCampThread ? 954940763u : 1u; break;
+    case 0x8E34C953364A76DD: result = sc.noFire ? state != Idle && static_cast<UINT32>(args[0]) == kSimpleCrafting : static_cast<UINT32>(args[0]) == kPlayerCamp; break;
+    case 0x724CB89D35B283D0: result = args[0] == kCampThread ? sc.noFire ? kSimpleCrafting : kPlayerCamp : 1u; break;
     case 0x347469FBDD1589A9: result = args[0] != 0; break;
     case 0x8010BEBD0D5ED5BC: result = fill[static_cast<int>(args[0])]; break;
     case 0xE8A25867FBA3B05E: {
