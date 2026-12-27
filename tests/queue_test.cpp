@@ -35,6 +35,11 @@ int main() {
     q.Tick(Phase::AgainReady, 20400);
     CHECK(!q.Active() && q.LastStop() == Stop::Done);
 
+    q.Start(5, Phase::Working, 0);                                        // three made in another way
+    q.Skip(3);
+    CHECK(q.Current() == 4 && q.Target() == 5);
+    q.Skip(9);
+    CHECK(q.Current() == 5);
     q.Start(5, Phase::Working, 0);                                        // the menu ends it without a press
     CHECK(q.Tick(Phase::Menu, 100) == Action::None && q.LastStop() == Stop::LeftCrafting);
 

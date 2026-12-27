@@ -1,5 +1,15 @@
-Campfire Queue: how to change the buttons
-=========================================
+Campfire Queue
+==============
+
+TWO VERSIONS, two downloads. Install only one; both files are called CampfireQueue.asi.
+  Default   The game makes every item, one after another. The mod only presses the
+            prompts and never changes your inventory.
+  Bulk      One animation for the whole amount. The game makes the first item, and then
+            the mod itself takes the materials for the rest and adds the items.
+  The first line of CampfireQueue.log says which one is installed.
+  Remember to save after crafting with the Bulk version, as after any crafting.
+
+HOW TO CHANGE THE BUTTONS
 
 1. Open CampfireQueue.ini in the game folder, next to RDR2.exe, with Notepad.
 2. Change the number or name after = and save.
@@ -12,7 +22,7 @@ KEYBOARD AND MOUSE: less_key, more_key and stop_key
   Comma / period            less_key=188    more_key=190    the game does not use them
   Side buttons of a mouse   less_key=5      more_key=6      some of the game's menus use them
                                                             for back and forward
-  Stop                      stop_key=70     (F)
+  Stop                      stop_key=70     (F)   not used when Bulk makes all at once
 
   BIGGER STEPS: hold Shift and press the same key, and the amount changes by 10.
   Set shift_step to another number, such as 100, for bigger steps. It also works with

@@ -1,5 +1,6 @@
 // Campfire Queue: repeats the game's own crafting a chosen number of times.
 // It reads the game's prompt table and presses prompts. It never hooks code, writes globals or touches the inventory.
+// CQ_BULK builds the separate Bulk version, see bulk.h.
 #include "keynames.h"
 #include "lang.h"
 #include "pad.h"
@@ -27,6 +28,12 @@ constexpr int kTable = 1945188, kSlots = 48, kStride = 18;
 constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16;
 constexpr int kInUse = 2, kDisabled = 4;
 constexpr UINT32 kPlayerCamp = 954940763u, kInteractiveCampfire = 2790161247u, kSimpleCrafting = 3686409115u;     // the last one is crafting without a fire
+
+#ifdef CQ_BULK
+constexpr const char* kVersionName = " Bulk";
+#else
+constexpr const char* kVersionName = "";
+#endif
 
 HMODULE g_module;
 std::string g_base;                  // path without extension, next to the .asi
@@ -218,6 +225,25 @@ std::vector<cq::Prompt> ReadPrompts() {
     return prompts;
 }
 
+#ifdef CQ_BULK
+// Turns "craft another" off, or back on where the game has it on. The game decides whether another can be made before the mod
+// takes the materials, and never looks again, so a press would give one for nothing.
+void BlockAnother(bool block) {
+    for (int i = 0; i < kSlots; ++i) {
+        const int flags = Slot(i, kFlags), handle = Slot(i, kHandle);
+        const UINT32 control = static_cast<UINT32>(Slot(i, kControl));
+        if (!(flags & kInUse) || (flags & kDisabled) || (control != cq::control::MenuAccept && control != cq::control::ContextA)) continue;
+        const UINT32 owner = ThreadHash(Slot(i, kThread));
+        if (owner != kPlayerCamp && owner != kInteractiveCampfire && owner != kSimpleCrafting) continue;
+        if (!PromptValid(handle) || (control == cq::control::ContextA && PromptFillsItself(handle))) continue;       // not "craft faster"
+        Invoke<void>(0x8A0FB4D03A630D21, handle, !block);                                // _UI_PROMPT_SET_ENABLED
+        if (block) Invoke<void>(0xFE99B66D079CF6BC, 0, control, false);                  // DISABLE_CONTROL_ACTION
+    }
+    // Ammunition is asked for with the control alone, so it is off even before the prompt shows.
+    if (block) Invoke<void>(0xFE99B66D079CF6BC, 0, cq::control::MenuAccept, false);
+}
+#endif
+
 // The size of the game's picture, from its window. Kept as it was while the game is minimized.
 void ReadScreen(int now) {
     struct Found { RECT rect; HWND window; } found{};
@@ -330,12 +356,65 @@ int ParseCount(const char* text) {
     }
 }
 
+// The first number in one of the menu's texts, such as "You can craft 4 of this item". -1 without one.
+int FirstNumber(const char* text) {
+    __try {
+        for (int i = 0; text && i < 500 && text[i]; ++i) {
+            if (text[i] < '0' || text[i] > '9') continue;
+            int value = 0;
+            for (int digits = 0; digits < 6 && text[i] >= '0' && text[i] <= '9'; ++digits, ++i) value = value * 10 + (text[i] - '0');
+            return value;
+        }
+        return -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+constexpr UINT32 Hash(const char* text) {       // the game's joaat
+    UINT32 h = 0;
+    for (; *text; ++text) {
+        h += static_cast<unsigned char>(*text >= 'A' && *text <= 'Z' ? *text + 32 : *text);
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    return h + (h << 15);
+}
+
+// How many more of an item the player can carry, worked out as the crafting script does. It only reads. -1 when it is not known.
+int Room(int item) {
+    UINT64 info[16] = {};
+    if (!Invoke<int>(0xFE90ABBCBFDC13B2, item, &info[0])) return -1;                    // ITEMDATABASE_FILLOUT_ITEM_INFO
+    const UINT32 type = static_cast<UINT32>(info[2]);
+    if (type == Hash("WEAPON")) return -1;                                              // thrown weapons are counted in another way
+    const int inventory = Invoke<int>(0x7C7E4AB748EA3B07) ? 5 : 1;                      // _INVENTORY_IS_USING_BACKUP_INVENTORY
+    const int have = type == Hash("AMMO") ? Invoke<int>(0x39D22031557946C1, Invoke<int>(0x096275889B8E0EE0), item)     // GET_PED_AMMO_BY_TYPE, PLAYER_PED_ID
+                                          : Invoke<int>(0xE787F05DFC977BDE, inventory, item, false);                   // _INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID
+    int most;
+    if (Invoke<int>(0xF4452CE83118C738, item, Hash("DEFAULT"))) {
+        most = Invoke<int>(0xADDD1E7C0ECF7D95, inventory, item);                        // _GET_ITEM_ROLE_MAX_LEVEL_COUNT
+    } else {
+        const UINT32 satchel = Hash("SLOTID_SATCHEL");
+        const UINT32 slot = Invoke<int>(0x780C5B9AE2819807, item, satchel) ? satchel    // _INVENTORY_FITS_SLOT_ID
+                                                                           : Invoke<UINT32>(0x6452B1D357D81742, item, Hash("CHARACTER"));  // _GET_DEFAULT_ITEM_SLOT_INFO
+        most = Invoke<int>(0xE80E50BEE276A54A, item, slot);                             // _GET_ITEM_SLOT_MAX_COUNT
+    }
+    return most > 0 ? (std::max)(0, most - have) : -1;
+}
+
 // How many of the selected recipe can be made. The crafting menu keeps a "count" for each recipe: the smaller of what
 // the materials give and what the satchel has room for. The selected recipe is the one whose description is shown.
+// The game never shows that number. Where it is shown, another mod has put its own there: Crafting Stock (Nexus 12090) writes how
+// many the player has. Then the number comes from the text under the recipe, which is about the materials, and from the room.
 class RecipeLimit {
 public:
     void Reset() { next_ = 0; limit_ = -1; }
     int Item() const { return item_; }
+#ifdef CQ_BULK
+    const std::vector<int>& Costs() const { return costs_; }     // the cost variants the menu lists for the item
+#endif
     // -1 when it is not known
     int Read(int now) {
         const int shown = Shown();
@@ -343,7 +422,15 @@ public:
         shown_ = shown;
         next_ = now + 100;
         int item = 0;
-        const int found = Find(shown, item);
+        bool replaced = false, enabled = false;
+        int found = Find(shown, item, replaced, enabled);
+        if (replaced) {
+            const int count = found, room = Room(item);
+            int materials = FirstNumber(Invoke<const char*>(0x6323AD277C4A2AFB, Menu(), "tipText"));
+            if (materials < 0 && !enabled) materials = 0;                               // "You do not have enough ingredients"
+            found = materials < 0 || room < 0 ? (std::max)(materials, room) : (std::min)(materials, room);
+            if (found != limit_ || item != item_) Log(now, "another mod shows %d for the recipe; materials for %d, room for %d", count, materials, room);
+        }
         if (found != limit_ || item != item_) Log(now, "recipe %08X: room and materials for %d", item, found);
         item_ = item;
         return limit_ = found;
@@ -352,22 +439,31 @@ public:
 private:
     static constexpr int kRecipes = 1911914, kRecipeStride = 9, kMostRecipes = 175, kRecipeCount = 1576, kEntry = 1;
 
+    static int Menu() { return Invoke<int>(0x0C827D175F1292F2, "CraftingDatastore"); }   // _DATABINDING_GET_DATA_CONTAINER_FROM_PATH
     static int Shown() {
-        const int menu = Invoke<int>(0x0C827D175F1292F2, "CraftingDatastore");          // _DATABINDING_GET_DATA_CONTAINER_FROM_PATH
+        const int menu = Menu();
         return menu ? Invoke<int>(0x9B535990B01B62DE, menu, "RPGDescription") : 0;      // _READ_DATA_HASH_STRING_FROM_PARENT
     }
-    int Find(int shown, int& item) {
+    int Find(int shown, int& item, bool& replaced, bool& enabled) {
         UINT64* size = getGlobalPtr(kRecipes);
         UINT64* used = getGlobalPtr(kRecipes + kRecipeCount);
         if (!shown || !size || static_cast<int>(*size) != kMostRecipes || !used) return -1;
         int most = -1;
         const int count = std::clamp(static_cast<int>(*used), 0, kMostRecipes);
+#ifdef CQ_BULK
+        costs_.clear();
+#endif
         for (int i = 0; i < count; ++i) {
             const int entry = static_cast<int>(*getGlobalPtr(kRecipes + 1 + i * kRecipeStride + kEntry));
             if (!entry || !Invoke<int>(0x1E7130793AAAAB8D, entry)) continue;            // DATABINDING_IS_ENTRY_VALID
             const int output = Invoke<int>(0xFFC566A4801F6B40, entry, "eOutputItem");   // _READ_DATA_INT_FROM_PARENT
             if (Description(output) != shown) continue;
             item = output;
+#ifdef CQ_BULK
+            costs_.push_back(Invoke<int>(0xFFC566A4801F6B40, entry, "eCost"));
+#endif
+            enabled |= Invoke<int>(0xFFC566A4801F6B40, entry, "enabled") == 1;
+            replaced |= Invoke<int>(0xA8EDE09FE07BD77F, entry, "visible") != 0;         // _READ_DATA_BOOL_FROM_PARENT: is the number shown
             // The same item can be listed twice with different materials. Take the larger; the game itself stops earlier.
             most = (std::max)(most, ParseCount(Invoke<const char*>(0x6323AD277C4A2AFB, entry, "count")));   // _READ_DATA_STRING_FROM_PARENT
         }
@@ -383,6 +479,9 @@ private:
         return descriptions_[item] = ok ? static_cast<int>(data[1]) : 0;
     }
 
+#ifdef CQ_BULK
+    std::vector<int> costs_;
+#endif
     std::map<int, int> descriptions_;
     int next_ = 0, limit_ = -1, item_ = 0, shown_ = 0;
 };
@@ -603,13 +702,24 @@ void DrawStop(int rows, bool pad) {
 
 }  // namespace keys
 
+#ifdef CQ_BULK
+#include "bulk.h"
+#endif
+
 void ScriptMain() {
     LoadConfig();
     LoadLooks();
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log(GameTimer(), "Campfire Queue 0.9.0, game %s, amount keys %d and %d, controller %s, %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log(GameTimer(), "Campfire Queue 0.10.0%s, game %s, amount keys %d and %d, controller %s, %s and %s", kVersionName, version.c_str(), g_keyLess, g_keyMore,
         cq::kPadButtons[g_cfg.pad.less].name, cq::kPadButtons[g_cfg.pad.more].name, cq::kPadButtons[g_cfg.pad.stop].name);
+#ifdef CQ_BULK
+    Log(GameTimer(), "The Bulk version: the game makes the first one, and the mod adds the rest at once");
+    bulk::Watch watch;
+    int menuCount = -1;                          // what the menu says there is room and materials for
+    bool blocked = false, allMade = false;       // "craft another" is off; everything there was room and materials for has been made
+    bool inOneGo = false;                        // the whole amount was made at once
+#endif
     if (g_cfg.checkVersion && version != "1.0.1491.50") {
         Log(GameTimer(), "OFF: built for 1.0.1491.50. The prompt table may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
@@ -659,6 +769,13 @@ void ScriptMain() {
                 tableLogged = true;
             }
         }
+#ifdef CQ_BULK
+        if (!canCraft || !tableOk) {
+            watch.Cancel();
+            watch.Frame(false, true, "crafting ended", now);
+            blocked = allMade = false;
+        }
+#endif
         if (!canCraft || !tableOk) {
             if (queue.Active()) {
                 queue.End(cq::Stop::LeftCrafting);
@@ -700,6 +817,9 @@ void ScriptMain() {
             fromMenu = true;
             if (moved) { waitUntil = real + 400; waitItem = limit.Item(); }
             const int possible = limit.Read(now);
+#ifdef CQ_BULK
+            menuCount = possible;
+#endif
             most = possible < 0 ? cq::Queue::kMaxUnknown : (std::max)(possible, 1);
             // Without a fire the menu also lists recipes that need one, with or without the materials. The amount hides when the game's Craft is off.
             craftOff = noFire && std::none_of(prompts.begin(), prompts.end(), [](const cq::Prompt& p) { return p.control == cq::control::MenuAccept && p.enabled; });
@@ -723,24 +843,64 @@ void ScriptMain() {
                 held = 0;
             }
             amount = craftOff ? 1 : std::clamp(amount, 1, most);
+#ifdef CQ_BULK
+            watch.Menu(limit.Item(), limit.Costs(), now, real);
+#endif
             if (applied && amount != before) sounds.Play(amount > before ? "Nav_Right" : "Nav_Left");   // the recipe arrows' sound, only when the amount moves
         } else {
             held = waitUntil = 0;
         }
 
+#ifdef CQ_BULK
+        if (phase != cq::Phase::Menu) watch.Frame(phase == cq::Phase::Working || phase == cq::Phase::StowReady, false, cq::Name(phase), now);
+#endif
+
         const bool hints = std::any_of(prompts.begin(), prompts.end(), [](const cq::Prompt& p) { return p.active; });
         if (hints && phase == cq::Phase::Working) hintsWork = true;
 
         const bool wasActive = queue.Active();
-        const int before = wasActive ? queue.Current() : 0;
+        int before = wasActive ? queue.Current() : 0;
         // The recipe was started from the menu. Coffee gives no phase, so it never gets here.
         if (fromMenu && phase == cq::Phase::Working) {
             fromMenu = false;
+#ifdef CQ_BULK
+            // Only when the menu says how many there is room for.
+            watch.Start(now, amount, amount > 1 && !wasActive && menuCount >= amount);
+#endif
             if (amount > 1 && !wasActive) { queue.Start(amount, phase, now); queueStart = now; Log(now, "queue of %d", amount); }
         }
+#ifdef CQ_BULK
+        if (watch.Pending()) stop = false;       // one animation, so there is nothing to stop. It is back when they are made one by one
+#endif
         if (wasActive && stop && queue.Current() < queue.Target()) {
             queue.End(cq::Stop::Asked);      // the player puts the item away or uses it
         }
+
+        cq::Phase seen = phase;                  // what the queue is told
+        bool quiet = false;                      // all in one go: no count, no stop line and no "Done"
+#ifdef CQ_BULK
+        if (phase == cq::Phase::Menu || phase == cq::Phase::Idle) allMade = false;
+        if (!queue.Active()) watch.Cancel();
+        else if (const int made = watch.MakeRest(queue.Target() - queue.Current(), now, [] { BlockAnother(true); scriptWait(0); })) {
+            queue.Skip(made);
+            before = queue.Current();
+            allMade = before >= most;
+            inOneGo = before == queue.Target();
+        }
+        if (watch.Pending() || phase == cq::Phase::Menu) inOneGo = false;
+        quiet = watch.Pending() || inOneGo;
+        const bool block = phase > cq::Phase::Menu && (watch.Pending() || allMade || watch.UsedUp());
+        if (block || blocked) BlockAnother(block);
+        if (block != blocked) Log(now, block ? "craft another: off" : "craft another: on");
+        blocked = block;
+        if (watch.Pending()) {
+            if (phase >= cq::Phase::AgainReady) seen = cq::Phase::Working;       // nothing to press before the rest are made
+        } else if (block && queue.Current() < queue.Target()) {
+            quiet = true;
+            if (phase == cq::Phase::AgainReady) seen = cq::Phase::AgainBlocked;
+            if (phase == cq::Phase::AmmoReady) seen = cq::Phase::AmmoBlocked;
+        }
+#endif
 
         // Holds the game's own "craft faster" button down for as long as it can be held.
         const bool faster = g_cfg.fastCraft && phase == cq::Phase::Working &&
@@ -749,21 +909,21 @@ void ScriptMain() {
         if (faster != wasFaster) Log(now, faster ? "craft faster: held" : "craft faster: released");
         wasFaster = faster;
 
-        const cq::Action action = queue.Tick(phase, now);
+        const cq::Action action = queue.Tick(seen, now);
         presser.Update(action, queue.PressingMs(now), now);
         if (queue.Active() && queue.Current() != before) {
             Log(now, "crafting %d of %d", queue.Current(), queue.Target());
-            say(cq::Format(Tr(cq::Msg::Crafting), queue.Current(), queue.Target()).c_str());
+            if (!quiet) say(cq::Format(Tr(cq::Msg::Crafting), queue.Current(), queue.Target()).c_str());
         }
         if (wasActive && !queue.Active()) {
             Log(now, "%s (%d of %d)", cq::Text(queue.LastStop()), queue.Current(), queue.Target());
-            say(StopText(queue.LastStop()));
+            if (!quiet || queue.LastStop() != cq::Stop::Done) say(StopText(queue.LastStop()));
         }
 
         if (phase == cq::Phase::Menu && !craftOff) {
             const int holding = usingPad ? input.holding : keys::Holding();
             keys::DrawAmount(amount, usingPad, holding ? holding : GetTickCount64() < pressUntil ? pressKey : 0);
-        } else if (phase != cq::Phase::Menu && phase != cq::Phase::Idle && phase != cq::Phase::None && queue.Active() && queue.Current() < queue.Target() &&
+        } else if (phase != cq::Phase::Menu && phase != cq::Phase::Idle && phase != cq::Phase::None && !quiet && queue.Active() && queue.Current() < queue.Target() &&
                    (hints || (!hintsWork && now - queueStart >= g_cfg.stopDelay))) {      // together with the game's own hints
             keys::DrawStop(prompts.size() > 1 ? 2 : 1, usingPad);
         }

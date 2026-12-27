@@ -113,6 +113,9 @@ public:
         pressing_ = againShown_ = false;
     }
 
+    // That many have been made in another way.
+    void Skip(int count) { remaining_ = count < remaining_ ? remaining_ - count : 0; }
+
     void End(Stop reason) { active_ = false; stop_ = reason; pressing_ = false; }
 
     Action Tick(Phase phase, int now) {

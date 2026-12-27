@@ -14,7 +14,7 @@
   <a href="https://github.com/KupperLupperDupper/campfire-queue/releases/latest"><img src="https://img.shields.io/github/v/release/KupperLupperDupper/campfire-queue?color=8b1e1e" alt="Latest release"></a>
 </p>
 
-Makes a chosen number of items at a campfire, or when you craft without one, in **Red Dead Redemption 2 story mode**, one after another, with the game's own animation, materials and challenge progress. The game's own code makes every item; the mod only presses the prompts.
+Makes a chosen number of items at a campfire, or when you craft without one, in **Red Dead Redemption 2 story mode**, one after another, with the game's own animation, materials and challenge progress. The game's own code makes every item; the mod only presses the prompts. A separate [Bulk version](#-two-versions) makes the whole amount with one animation.
 
 <table>
   <tr>
@@ -27,7 +27,23 @@ Makes a chosen number of items at a campfire, or when you craft without one, in 
   </tr>
 </table>
 
+## ✦ Two versions
+
+Pick one. Both files are called `CampfireQueue.asi`, so only one can be installed at a time, and they use the same `CampfireQueue.ini`.
+
+| | **Default** | **Bulk** |
+|---|---|---|
+| Download | `CampfireQueue-<version>.zip` | `CampfireQueue-Bulk-<version>.zip` |
+| Animation | One for each item | One for the whole amount |
+| Who makes the items | The game makes every one | The game makes the first; the mod takes the materials for the rest and adds them |
+| Changes your inventory itself | **Never** | **Yes**, that is how it works |
+| Stop on the way | Yes | Not needed: all are made at once |
+
+What the Bulk version takes is what the game's own recipe says. It counts the items in the game's statistics as the game counted the first one, and gives the Dead Eye experience for them. It makes them one by one, like the default, when the materials are not in your satchel (such as meat on your horse), when you eat the food, or when the game says no. Keep a separate save the first time you use it.
+
 ## ✦ Why this mod
+
+This is about the default version.
 
 - **Materials are paid by the game**, the same as by hand
 - **Challenges, statistics and Pearson's satchel tasks** count every item
@@ -41,7 +57,7 @@ Makes a chosen number of items at a campfire, or when you craft without one, in 
 | Where | |
 |---|---|
 | **Nexus Mods** | [nexusmods.com/reddeadredemption2/mods/12397](https://www.nexusmods.com/reddeadredemption2/mods/12397): the mod page, with comments, bug reports and endorsements |
-| **GitHub** | [Latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest): the same zip, with the source code |
+| **GitHub** | [Latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest): the same two zips, with the source code |
 
 ## ✦ Requirements
 
@@ -52,8 +68,8 @@ Makes a chosen number of items at a campfire, or when you craft without one, in 
 ## ✦ Install
 
 1. Install ScriptHookRDR2 first.
-2. Download the zip from Nexus Mods or the [latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest).
-3. Close the game and put `CampfireQueue.asi` and `CampfireQueue.ini` in the game folder, next to `RDR2.exe`.
+2. Download the zip of the [version you want](#-two-versions) from Nexus Mods or the [latest release](https://github.com/KupperLupperDupper/campfire-queue/releases/latest).
+3. Close the game and put `CampfireQueue.asi` and `CampfireQueue.ini` in the game folder, next to `RDR2.exe`. To change version, replace the `.asi`.
 
 To remove the mod, delete the files that start with `CampfireQueue` from the game folder.
 
@@ -61,7 +77,7 @@ To remove the mod, delete the files that start with `CampfireQueue` from the gam
 
 1. Open the crafting menu, by a campfire or without one. Without a fire, the amount only shows for recipes you can make there.
 2. Set the amount at the lower right. The highest amount is what your materials and the room in your satchel allow, so it depends on which satchel you have and what is already in it. It starts at 1, which is normal crafting. If the mod cannot read the game's limit, the highest amount is 99.
-3. Start the recipe as usual. The rest is made by itself, and it stops at the amount.
+3. Start the recipe as usual. The rest is made by itself, and it stops at the amount. With the Bulk version all of them come after the first animation, with a notice such as "5x" and the item's name.
 
 The amount is fixed once it has started. Stopping finishes the current item, and you use it or stow it yourself. The queue also stops when the materials run out, the satchel is full or you leave the crafting.
 
@@ -113,10 +129,16 @@ Everything is set in `CampfireQueue.ini`, and the looks are read again while the
 
 Problems are written to `CampfireQueue.log` next to the ini.
 
+## ✦ Other mods
+
+- **[Crafting Stock](https://www.nexusmods.com/reddeadredemption2/mods/12090)** works together with Campfire Queue from 0.10.0. Before that, the amount could not go above the number you already had.
+
 ## ✦ Tested, and not tested
 
 - ✅ Played on keyboard at 1920x1080 with Alexander Blade's ScriptHookRDR2: food, tonics and ammo make exactly the chosen amount.
 - ✅ Played with an Xbox controller, and with a PS5 controller through Steam Input. LT, RT and B are drawn with the game's own icons, and LT and RT get a round grey disc when pressed, like the game's.
+- ✅ The Bulk version, played on keyboard: food, tonics, a hunting item, horse care and ammo gave exactly the chosen amount for the right materials, also after a restart, and together with Crafting Stock 1.0.
+- 🧪 The Bulk version has not been tried with arrows and thrown weapons, and progress in the game's challenges has not been checked with it.
 - 🧪 Only covered by the tests so far: other resolutions and wide screens, ScriptHookRDR2 V2, and how the game's letters show the texts in other alphabets than the Latin one.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/campfire-queue/issues) or in the Bugs tab on Nexus Mods. Corrections to the translations from native speakers are very welcome.
@@ -127,18 +149,19 @@ You need Windows and the Visual Studio 2022 Build Tools with C++.
 
 ```powershell
 ./build.ps1            # builds the mod and runs the tests; the game is not needed
-./build.ps1 -Install   # also copies it to the game, which must be closed
+./build.ps1 -Install   # also copies the default version to the game, which must be closed; add -Bulk for the Bulk version
 ```
 
 The game is found through Steam; otherwise add `-Game "<folder>"`.
 
-Every push is built and tested by [GitHub Actions](.github/workflows/build.yml). A release is made by pushing a tag like `v0.6.0`: the workflow checks it matches the version in `src/main.cpp` and attaches the zip and its SHA-256 to the release.
+Every push is built and tested by [GitHub Actions](.github/workflows/build.yml). A release is made by pushing a tag like `v0.6.0`: the workflow checks it matches the version in `src/main.cpp` and attaches the two zips and their SHA-256 to the release.
 
 ## ✦ How it works
 
 - The game's scripts `player_camp`, `interactive_campfire` and `simple_crafting` (without a fire) share a table of button prompts. The mod reads it to see where in the crafting the player is, and presses the prompts through the game's control system.
-- `src/queue.h` decides when to press and when to stop and knows nothing about the game. `src/main.cpp` reads the game and draws the lines. `src/lang.h` holds the texts in the 13 languages.
-- The tests run the built `.asi` against `tests/fake_scripthook.cpp`, a model of the game's scripts.
+- `src/queue.h` decides when to press and when to stop and knows nothing about the game. `src/main.cpp` reads the game and draws the lines. `src/bulk.h` is only built into the Bulk version. `src/lang.h` holds the texts in the 13 languages.
+- The build fails if the default `.asi` holds a game function that changes the inventory, the ammo or the statistics.
+- The tests run both `.asi` files against `tests/fake_scripthook.cpp`, a model of the game's scripts.
 
 ## ✦ AI disclosure
 

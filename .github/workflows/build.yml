@@ -1,5 +1,5 @@
 # Builds the mod and runs the tests on every push and pull request.
-# A tag like v0.6.0 also makes the release: the zip that is uploaded to Nexus Mods, with its SHA-256.
+# A tag like v0.6.0 also makes the release: the two zips that are uploaded to Nexus Mods, the default and the Bulk version, with their SHA-256.
 name: Build
 
 on:
@@ -43,15 +43,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $stage = 'build/package'
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item build/CampfireQueue.asi, CampfireQueue.ini, CampfireQueue-README.txt $stage
-          Copy-Item LICENSE "$stage/CampfireQueue-LICENSE.txt"
-          $zip = "build/CampfireQueue-$env:VERSION.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  CampfireQueue-$env:VERSION.zip" | Set-Content "$zip.sha256" -Encoding ascii
-          Get-Content "$zip.sha256"
+          $versions = [ordered]@{ "CampfireQueue-$env:VERSION" = 'build/CampfireQueue.asi'; "CampfireQueue-Bulk-$env:VERSION" = 'build/bulk/CampfireQueue.asi' }
+          foreach ($name in $versions.Keys) {
+            $stage = "build/package/$name"
+            New-Item -ItemType Directory -Force $stage | Out-Null
+            Copy-Item $versions[$name], CampfireQueue.ini, CampfireQueue-README.txt $stage
+            Copy-Item LICENSE "$stage/CampfireQueue-LICENSE.txt"
+            $zip = "build/$name.zip"
+            Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+            $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name.zip" | Set-Content "$zip.sha256" -Encoding ascii
+            Get-Content "$zip.sha256"
+          }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
